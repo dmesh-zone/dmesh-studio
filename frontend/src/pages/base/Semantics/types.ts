@@ -99,14 +99,30 @@ export const SAMPLE_CONCEPT_POSITIONS: Record<string, { x: number; y: number }> 
     Shipment: { x: 350, y: 880 },
 };
 
+export const DEFAULT_CONCEPT_DESCRIPTIONS: Record<string, string> = {
+    Category: 'Hierarchical classification category organizing products and subcategories in the catalog.',
+    Product: 'Commercial product or service offered in the catalog with price and specifications.',
+    LineItem: 'Individual order line item capturing ordered product, quantity, and billed unit price.',
+    'Line Item': 'Individual order line item capturing ordered product, quantity, and billed unit price.',
+    'Order Item': 'Individual order line item capturing ordered product, quantity, and billed unit price.',
+    LargeOrder: 'Specialized high-volume or enterprise order exceeding standard transaction thresholds.',
+    'Large Order': 'Specialized high-volume or enterprise order exceeding standard transaction thresholds.',
+    Order: 'Customer sales order recording purchase lifecycle, placement date, totals, and fulfillment.',
+    Customer: 'Registered buyer or business entity placing orders and receiving shipments.',
+    Payment: 'Financial transaction settling customer order amount via a designated payment method.',
+    Shipment: 'Physical logistics dispatch delivering ordered items to customer destination.',
+};
+
 export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
     version: '0.2.0.dev0',
     name: 'EcommerceOntology',
     description: 'Lean e-commerce domain ontology model adhering to Apache Ossie specification',
     ontology: [
         {
+            id: 'category',
             concept: 'Category',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.Category,
             identify_by: ['named'],
             relationships: [
                 {
@@ -124,8 +140,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'product',
             concept: 'Product',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.Product,
             identify_by: ['sku'],
             relationships: [
                 {
@@ -149,8 +167,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'line_item',
             concept: 'LineItem',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.LineItem,
             identify_by: ['nr'],
             relationships: [
                 {
@@ -186,9 +206,11 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'large_order',
             concept: 'LargeOrder',
             type: 'EntityType',
             extends: ['Order'],
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.LargeOrder,
             relationships: [
                 {
                     name: 'is a',
@@ -198,8 +220,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'order',
             concept: 'Order',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.Order,
             identify_by: ['nr'],
             relationships: [
                 {
@@ -229,8 +253,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'payment',
             concept: 'Payment',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.Payment,
             identify_by: ['nr'],
             relationships: [
                 {
@@ -266,8 +292,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'shipment',
             concept: 'Shipment',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.Shipment,
             identify_by: ['tracking_nr'],
             relationships: [
                 {
@@ -297,8 +325,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             ],
         },
         {
+            id: 'customer',
             concept: 'Customer',
             type: 'EntityType',
+            description: DEFAULT_CONCEPT_DESCRIPTIONS.Customer,
             identify_by: ['nr'],
             relationships: [
                 {
@@ -347,7 +377,8 @@ export function sanitizeOssieOntology(ontology: OssieOntology): OssieOntology {
                 concept: c.concept,
                 type: c.type || 'EntityType',
             };
-            if (c.description) comp.description = c.description;
+            const desc = c.description || DEFAULT_CONCEPT_DESCRIPTIONS[c.concept] || DEFAULT_CONCEPT_DESCRIPTIONS[conceptId];
+            if (desc) comp.description = desc;
             if (c.extends && c.extends.length > 0) comp.extends = c.extends;
             if (c.identify_by && c.identify_by.length > 0) comp.identify_by = c.identify_by;
             if (c.derived_by && c.derived_by.length > 0) comp.derived_by = c.derived_by;

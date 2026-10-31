@@ -169,6 +169,61 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
     };
 
     const isValueType = conceptObj.type === 'ValueType';
+    const conceptDescription = conceptObj.description?.trim();
+    const conceptId = conceptObj.id || toSnakeCase(conceptObj.concept);
+
+    const tooltipContent = (
+        <Box sx={{ p: 0.6, maxWidth: 300 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 0.5 }}>
+                <IsometricCubeIcon size={14} />
+                <Typography sx={{ fontWeight: 700, fontSize: '0.84rem', color: '#ffffff', lineHeight: 1.2 }}>
+                    {conceptObj.concept}
+                </Typography>
+                <Typography
+                    sx={{
+                        fontSize: '0.68rem',
+                        color: '#93c5fd',
+                        fontFamily: "'JetBrains Mono', monospace",
+                        fontWeight: 600,
+                        ml: 'auto',
+                    }}
+                >
+                    {conceptId}
+                </Typography>
+            </Box>
+            <Typography
+                sx={{
+                    fontSize: '0.75rem',
+                    color: conceptDescription ? '#e2e8f0' : 'rgba(255, 255, 255, 0.65)',
+                    fontStyle: conceptDescription ? 'normal' : 'italic',
+                    lineHeight: 1.4,
+                }}
+            >
+                {conceptDescription || 'No description provided.'}
+            </Typography>
+        </Box>
+    );
+
+    const tooltipSlotProps = {
+        tooltip: {
+            sx: {
+                bgcolor: 'rgba(15, 23, 42, 0.96)',
+                backdropFilter: 'blur(8px)',
+                border: '1px solid rgba(59, 130, 246, 0.4)',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+                borderRadius: '8px',
+                p: 0.5,
+            },
+        },
+        arrow: {
+            sx: {
+                color: 'rgba(15, 23, 42, 0.96)',
+                '&::before': {
+                    border: '1px solid rgba(59, 130, 246, 0.4)',
+                },
+            },
+        },
+    };
 
     // Contracted view: matches screenshot with 3D isometric cube and pill capsule shape
     if (!isExpandedView) {
@@ -233,24 +288,30 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 <Handle type="source" position={Position.Right} id="right" style={handleStyle} />
                 <Handle type="target" position={Position.Right} id="right" style={handleStyle} />
 
-                {/* 3D Isometric Blue Cube Icon */}
-                <IsometricCubeIcon size={20} />
-
-                {/* Concept Name */}
-                <Tooltip title={`Concept: ${conceptObj.concept} (id: "${conceptObj.id || toSnakeCase(conceptObj.concept)}")`}>
-                    <Typography
-                        variant="subtitle1"
-                        sx={{
-                            fontWeight: 600,
-                            fontSize: '0.98rem',
-                            fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                            color: isDark ? '#f8fafc' : '#0f172a',
-                            whiteSpace: 'nowrap',
-                            letterSpacing: '-0.01em',
-                        }}
-                    >
-                        {conceptObj.concept}
-                    </Typography>
+                {/* 3D Isometric Blue Cube Icon & Concept Name with Description Tooltip */}
+                <Tooltip
+                    title={tooltipContent}
+                    arrow
+                    placement="bottom"
+                    enterDelay={200}
+                    slotProps={tooltipSlotProps}
+                >
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                        <IsometricCubeIcon size={20} />
+                        <Typography
+                            variant="subtitle1"
+                            sx={{
+                                fontWeight: 600,
+                                fontSize: '0.98rem',
+                                fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                                color: isDark ? '#f8fafc' : '#0f172a',
+                                whiteSpace: 'nowrap',
+                                letterSpacing: '-0.01em',
+                            }}
+                        >
+                            {conceptObj.concept}
+                        </Typography>
+                    </Box>
                 </Tooltip>
 
                 {/* Hover Action Menu */}
@@ -404,41 +465,49 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                     justifyContent: 'space-between',
                 }}
             >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, minWidth: 0, flexGrow: 1 }}>
-                    <IsometricCubeIcon size={16} />
-                    <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                        <Typography
-                            variant="subtitle2"
-                            sx={{
-                                fontWeight: 700,
-                                fontSize: '0.86rem',
-                                fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                                color: isDark ? '#f8fafc' : '#0f172a',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                lineHeight: 1.2,
-                            }}
-                        >
-                            {conceptObj.concept}
-                        </Typography>
-                        <Typography
-                            variant="caption"
-                            sx={{
-                                fontSize: '0.66rem',
-                                color: isDark ? '#94a3b8' : '#64748b',
-                                fontFamily: "'JetBrains Mono', monospace",
-                                display: 'block',
-                                lineHeight: 1.1,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                            }}
-                        >
-                            id: {conceptObj.id || toSnakeCase(conceptObj.concept)}
-                        </Typography>
+                <Tooltip
+                    title={tooltipContent}
+                    arrow
+                    placement="bottom"
+                    enterDelay={200}
+                    slotProps={tooltipSlotProps}
+                >
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, minWidth: 0, flexGrow: 1, cursor: 'pointer' }}>
+                        <IsometricCubeIcon size={16} />
+                        <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+                            <Typography
+                                variant="subtitle2"
+                                sx={{
+                                    fontWeight: 700,
+                                    fontSize: '0.86rem',
+                                    fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                                    color: isDark ? '#f8fafc' : '#0f172a',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    lineHeight: 1.2,
+                                }}
+                            >
+                                {conceptObj.concept}
+                            </Typography>
+                            <Typography
+                                variant="caption"
+                                sx={{
+                                    fontSize: '0.66rem',
+                                    color: isDark ? '#94a3b8' : '#64748b',
+                                    fontFamily: "'JetBrains Mono', monospace",
+                                    display: 'block',
+                                    lineHeight: 1.1,
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                }}
+                            >
+                                id: {conceptId}
+                            </Typography>
+                        </Box>
                     </Box>
-                </Box>
+                </Tooltip>
 
                 <Box
                     className="header-actions"
