@@ -22,10 +22,10 @@ import {
     BackgroundVariant,
     useNodesState,
     useEdgesState,
-    addEdge,
     Connection,
     Edge,
     Node,
+    NodeChange,
     MarkerType,
     ReactFlowProvider,
     ReactFlowInstance,
@@ -54,18 +54,17 @@ import {
 import { useThemeContext } from '../../../ThemeContext';
 import ConceptNode, { ConceptNodeData } from './ConceptNode';
 import ConceptDialog from './ConceptDialog';
-import FieldDialog from './FieldDialog';
-import OssieSidePanel from './OssieSidePanel';
+import { RelationshipDialog } from './RelationshipDialog';
+import { OssieSidePanel } from './OssieSidePanel';
 import OntologyEdge from './OntologyEdge';
 import {
-    OssieModel,
-    OssieDataset,
-    OssieField,
-    OssieMetric,
+    OssieOntology,
+    OssieConcept,
     OssieRelationship,
-    createEmptyOssieModel,
-    SAMPLE_OSSIE_MODEL,
+    createEmptyOssieOntology,
+    SAMPLE_OSSIE_ONTOLOGY,
     SAMPLE_CONCEPT_POSITIONS,
+    sanitizeOssieOntology,
 } from './types';
 
 interface SemanticsProps {
@@ -80,7 +79,8 @@ const edgeTypes = {
     ontologyEdge: OntologyEdge,
 };
 
-const STORAGE_KEY = 'dmesh-semantics-ossie-model';
+const STORAGE_KEY = 'dmesh-semantics-ossie-ontology';
+const POSITIONS_STORAGE_KEY = 'dmesh-semantics-concept-positions';
 
 const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const { mode } = useThemeContext();
@@ -88,179 +88,223 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
 
     const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
 
-    // Initial Model State
-    const [ossieModel, setOssieModel] = useState<OssieModel>(() => {
+    // Initial Ontology Model State conforming to Apache Ossie ontology.json
+    const [ontologyModel, setOntologyModel] = useState<OssieOntology>(() => {
         try {
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved) {
                 const parsed = JSON.parse(saved);
-                if (parsed && Array.isArray(parsed.datasets)) {
-                    return parsed;
+                if (parsed && Array.isArray(parsed.ontology)) {
+                    return sanitizeOssieOntology(parsed);
                 }
             }
         } catch (e) {
-            console.warn('Could not load saved Ossie model from storage', e);
+            console.warn('Could not load saved Ossie ontology from storage', e);
         }
-        return createEmptyOssieModel('enterprise_ontology');
+        return SAMPLE_OSSIE_ONTOLOGY;
+    });
+
+    // Node Positions State (kept separate so saved ontology conforms strictly to ontology.json schema)
+    const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>(() => {
+        try {
+            const saved = localStorage.getItem(POSITIONS_STORAGE_KEY);
+            if (saved) {
+                return JSON.parse(saved);
+            }
+        } catch (e) {
+            console.warn('Could not load saved concept positions from storage', e);
+        }
+        return SAMPLE_CONCEPT_POSITIONS;
     });
 
     const [sidePanelOpen, setSidePanelOpen] = useState(false);
     const [isExpandedView, setIsExpandedView] = useState(false);
     const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
-    const [editingDataset, setEditingDataset] = useState<OssieDataset | null>(null);
-    const [fieldDialogOpen, setFieldDialogOpen] = useState(false);
-    const [activeDatasetForField, setActiveDatasetForField] = useState<string | null>(null);
+    const [editingConcept, setEditingConcept] = useState<OssieConcept | null>(null);
 
-    // Persist model changes to localStorage
+    const [relationshipDialogOpen, setRelationshipDialogOpen] = useState(false);
+    const [activeConceptForRel, setActiveConceptForRel] = useState<string | null>(null);
+    const [editingRelationship, setEditingRelationship] = useState<OssieRelationship | null>(null);
+
+    // Persist model changes to localStorage strictly sanitized to ossie ontology schema
     useEffect(() => {
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(ossieModel));
+            const sanitized = sanitizeOssieOntology(ontologyModel);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
         } catch (e) {
-            console.warn('Could not persist Ossie model to storage', e);
+            console.warn('Could not persist Ossie ontology to storage', e);
         }
-    }, [ossieModel]);
+    }, [ontologyModel]);
+
+    // Persist position changes to localStorage
+    useEffect(() => {
+        try {
+            localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(nodePositions));
+        } catch (e) {
+            console.warn('Could not persist concept positions to storage', e);
+        }
+    }, [nodePositions]);
+
+    // Total relationships count
+    const totalRelationships = useMemo(() => {
+        return (ontologyModel.ontology || []).reduce(
+            (acc, c) => acc + (c.relationships?.length || 0),
+            0
+        );
+    }, [ontologyModel.ontology]);
 
     // Concept Node Handlers
-    const handleEditConcept = useCallback((dataset: OssieDataset) => {
-        setEditingDataset(dataset);
+    const handleEditConcept = useCallback((concept: OssieConcept) => {
+        setEditingConcept(concept);
         setConceptDialogOpen(true);
     }, []);
 
-    const handleDeleteConcept = useCallback((datasetName: string) => {
-        setOssieModel((prev) => ({
+    const handleDeleteConcept = useCallback((conceptName: string) => {
+        setOntologyModel((prev) => ({
             ...prev,
-            datasets: prev.datasets.filter((d) => d.name !== datasetName),
-            relationships: prev.relationships.filter(
-                (r) => r.from !== datasetName && r.to !== datasetName
-            ),
-        }));
-    }, []);
-
-    const handleOpenAddField = useCallback((datasetName: string) => {
-        setActiveDatasetForField(datasetName);
-        setFieldDialogOpen(true);
-    }, []);
-
-    const handleDeleteField = useCallback((datasetName: string, fieldName: string) => {
-        setOssieModel((prev) => ({
-            ...prev,
-            datasets: prev.datasets.map((d) => {
-                if (d.name !== datasetName) return d;
-                return {
-                    ...d,
-                    fields: (d.fields || []).filter((f) => f.name !== fieldName),
-                    primary_key: (d.primary_key || []).filter((pk) => pk !== fieldName),
-                };
-            }),
-        }));
-    }, []);
-
-    const handleDeleteMetric = useCallback((datasetName: string, metricName: string) => {
-        setOssieModel((prev) => ({
-            ...prev,
-            datasets: prev.datasets.map((d) => {
-                if (d.name !== datasetName) return d;
-                return {
-                    ...d,
-                    metrics: (d.metrics || []).filter((m) => m.name !== metricName),
-                };
-            }),
+            ontology: prev.ontology
+                .filter((c) => c.concept !== conceptName)
+                .map((c) => ({
+                    ...c,
+                    relationships: (c.relationships || []).filter(
+                        (r) => !r.roles?.some((role) => role.concept === conceptName)
+                    ),
+                })),
         }));
     }, []);
 
     // Save Concept (Add or Edit)
-    const handleSaveConcept = useCallback((dataset: OssieDataset) => {
-        setOssieModel((prev) => {
-            const exists = prev.datasets.some((d) => d.name === dataset.name);
-            const isRenaming = editingDataset && editingDataset.name !== dataset.name;
+    const handleSaveConcept = useCallback((savedConcept: OssieConcept) => {
+        setOntologyModel((prev) => {
+            const exists = prev.ontology.some((c) => c.concept === savedConcept.concept);
+            const isRenaming = editingConcept && editingConcept.concept !== savedConcept.concept;
 
-            let updatedDatasets: OssieDataset[];
+            let updatedOntology: OssieConcept[];
             if (isRenaming) {
-                updatedDatasets = prev.datasets.map((d) =>
-                    d.name === editingDataset.name ? dataset : d
-                );
+                const oldName = editingConcept.concept;
+                const newName = savedConcept.concept;
+                updatedOntology = prev.ontology.map((c) => {
+                    if (c.concept === oldName) {
+                        return savedConcept;
+                    }
+                    if (c.relationships) {
+                        return {
+                            ...c,
+                            relationships: c.relationships.map((r) => ({
+                                ...r,
+                                roles: r.roles?.map((role) =>
+                                    role.concept === oldName ? { ...role, concept: newName } : role
+                                ),
+                            })),
+                        };
+                    }
+                    return c;
+                });
+                // Rename in position map
+                setNodePositions((pos) => {
+                    if (!pos[oldName]) return pos;
+                    const next = { ...pos, [newName]: pos[oldName] };
+                    delete next[oldName];
+                    return next;
+                });
             } else if (exists) {
-                updatedDatasets = prev.datasets.map((d) =>
-                    d.name === dataset.name ? dataset : d
+                updatedOntology = prev.ontology.map((c) =>
+                    c.concept === savedConcept.concept ? savedConcept : c
                 );
             } else {
-                updatedDatasets = [...prev.datasets, dataset];
-            }
-
-            // If renamed, update relationships too
-            let updatedRelationships = prev.relationships;
-            if (isRenaming) {
-                updatedRelationships = prev.relationships.map((r) => ({
-                    ...r,
-                    from: r.from === editingDataset.name ? dataset.name : r.from,
-                    to: r.to === editingDataset.name ? dataset.name : r.to,
-                    name: r.name.replace(editingDataset.name, dataset.name),
-                }));
+                updatedOntology = [...prev.ontology, savedConcept];
             }
 
             return {
                 ...prev,
-                datasets: updatedDatasets,
-                relationships: updatedRelationships,
+                ontology: updatedOntology,
             };
         });
-    }, [editingDataset]);
+        setEditingConcept(null);
+    }, [editingConcept]);
 
-    // Save Field
-    const handleSaveField = useCallback((datasetName: string, field: OssieField) => {
-        setOssieModel((prev) => ({
+    // Relationship Handlers
+    const handleOpenAddRelationship = useCallback((conceptName: string) => {
+        setActiveConceptForRel(conceptName);
+        setEditingRelationship(null);
+        setRelationshipDialogOpen(true);
+    }, []);
+
+    const handleDeleteRelationship = useCallback((sourceConcept: string, relName: string) => {
+        setOntologyModel((prev) => ({
             ...prev,
-            datasets: prev.datasets.map((d) => {
-                if (d.name !== datasetName) return d;
+            ontology: prev.ontology.map((c) => {
+                if (c.concept !== sourceConcept) return c;
                 return {
-                    ...d,
-                    fields: [...(d.fields || []), field],
+                    ...c,
+                    relationships: (c.relationships || []).filter((r) => r.name !== relName),
                 };
             }),
         }));
     }, []);
 
-    // Save Metric
-    const handleSaveMetric = useCallback((datasetName: string, metric: OssieMetric) => {
-        setOssieModel((prev) => ({
+    const handleSaveRelationship = useCallback((sourceConcept: string, relationship: OssieRelationship) => {
+        setOntologyModel((prev) => ({
             ...prev,
-            datasets: prev.datasets.map((d) => {
-                if (d.name !== datasetName) return d;
+            ontology: prev.ontology.map((c) => {
+                if (c.concept !== sourceConcept) return c;
+                const existingRels = c.relationships || [];
+                const idx = existingRels.findIndex((r) => r.name === relationship.name);
+                let updatedRels: OssieRelationship[];
+                if (idx >= 0) {
+                    updatedRels = existingRels.map((r, i) => (i === idx ? relationship : r));
+                } else {
+                    updatedRels = [...existingRels, relationship];
+                }
                 return {
-                    ...d,
-                    metrics: [...(d.metrics || []), metric],
+                    ...c,
+                    relationships: updatedRels,
                 };
             }),
         }));
     }, []);
 
-    // Build React Flow Nodes & Edges from Ossie Model
+    // Build React Flow Nodes & Edges from Ossie Ontology Model
     const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
     const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+
+    const handleCustomNodesChange = useCallback(
+        (changes: NodeChange<Node>[]) => {
+            onNodesChange(changes);
+            for (const change of changes) {
+                if (change.type === 'position' && change.position) {
+                    setNodePositions((prev) => ({
+                        ...prev,
+                        [change.id]: change.position!,
+                    }));
+                }
+            }
+        },
+        [onNodesChange]
+    );
 
     useEffect(() => {
         setNodes((currentNodes) => {
             const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
 
-            return ossieModel.datasets.map((dataset, idx) => {
-                const existing = nodeMap.get(dataset.name);
+            return ontologyModel.ontology.map((conceptObj, idx) => {
+                const existing = nodeMap.get(conceptObj.concept);
                 const col = idx % 3;
                 const row = Math.floor(idx / 3);
-                const defaultX = SAMPLE_CONCEPT_POSITIONS[dataset.name]?.x ?? (80 + col * 380);
-                const defaultY = SAMPLE_CONCEPT_POSITIONS[dataset.name]?.y ?? (100 + row * 380);
+                const defaultX = nodePositions[conceptObj.concept]?.x ?? (80 + col * 340);
+                const defaultY = nodePositions[conceptObj.concept]?.y ?? (100 + row * 260);
 
                 const nodeData: ConceptNodeData = {
-                    dataset,
+                    conceptObj,
                     isExpandedView,
                     onEditConcept: handleEditConcept,
                     onDeleteConcept: handleDeleteConcept,
-                    onAddField: handleOpenAddField,
-                    onDeleteField: handleDeleteField,
-                    onDeleteMetric: handleDeleteMetric,
+                    onAddRelationship: handleOpenAddRelationship,
+                    onDeleteRelationship: handleDeleteRelationship,
                 };
 
                 return {
-                    id: dataset.name,
+                    id: conceptObj.concept,
                     type: 'conceptNode',
                     position: existing ? existing.position : { x: defaultX, y: defaultY },
                     data: nodeData,
@@ -268,48 +312,56 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             });
         });
     }, [
-        ossieModel.datasets,
+        ontologyModel.ontology,
         isExpandedView,
         handleEditConcept,
         handleDeleteConcept,
-        handleOpenAddField,
-        handleDeleteField,
-        handleDeleteMetric,
+        handleOpenAddRelationship,
+        handleDeleteRelationship,
+        nodePositions,
         setNodes,
     ]);
 
     useEffect(() => {
-        const newEdges: Edge[] = ossieModel.relationships.map((rel) => {
-            const displayLabel = rel.label || rel.description || (rel.from_columns?.length ? `${rel.from_columns.join(', ')} ➔ ${rel.to_columns.join(', ')}` : rel.name);
-            return {
-                id: `edge-${rel.from}-${rel.to}-${rel.name}`,
-                source: rel.from,
-                target: rel.to,
-                sourceHandle: rel.sourceHandle,
-                targetHandle: rel.targetHandle,
-                type: 'ontologyEdge',
-                label: displayLabel,
-                animated: false,
-                data: {
-                    sourceCardinality: rel.sourceCardinality,
-                    targetCardinality: rel.targetCardinality,
-                    isExpandedView,
-                },
-                markerEnd: {
-                    type: MarkerType.ArrowClosed,
-                    color: isDark ? '#94a3b8' : '#8da4be',
-                    width: 14,
-                    height: 14,
-                },
-                style: {
-                    stroke: isDark ? '#94a3b8' : '#8da4be',
-                    strokeWidth: 1.6,
-                },
-            };
-        });
+        const newEdges: Edge[] = [];
+
+        for (const conceptObj of ontologyModel.ontology) {
+            const relationships = conceptObj.relationships || [];
+            for (const rel of relationships) {
+                const targetConcept = rel.roles?.[0]?.concept || conceptObj.concept;
+                const sourceCard = rel.multiplicity === 'ManyToOne' ? 'N' : (rel.multiplicity === 'OneToOne' ? '1' : undefined);
+                const targetCard = rel.multiplicity ? '1' : undefined;
+
+                newEdges.push({
+                    id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
+                    source: conceptObj.concept,
+                    target: targetConcept,
+                    type: 'ontologyEdge',
+                    label: rel.name,
+                    animated: false,
+                    data: {
+                        sourceCardinality: sourceCard,
+                        targetCardinality: targetCard,
+                        isExpandedView,
+                        verbalizes: rel.verbalizes,
+                        multiplicity: rel.multiplicity,
+                    },
+                    markerEnd: {
+                        type: MarkerType.ArrowClosed,
+                        color: isDark ? '#94a3b8' : '#8da4be',
+                        width: 14,
+                        height: 14,
+                    },
+                    style: {
+                        stroke: isDark ? '#94a3b8' : '#8da4be',
+                        strokeWidth: 1.6,
+                    },
+                });
+            }
+        }
 
         setEdges(newEdges);
-    }, [ossieModel.relationships, isExpandedView, isDark, setEdges]);
+    }, [ontologyModel.ontology, isExpandedView, isDark, setEdges]);
 
     // Handle user drawing a connection between two concepts
     const onConnect = useCallback(
@@ -318,33 +370,40 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 return;
             }
 
-            const fromName = connection.source;
-            const toName = connection.target;
+            const fromConcept = connection.source;
+            const toConcept = connection.target;
 
-            setOssieModel((prev) => {
-                const alreadyExists = prev.relationships.some(
-                    (r) => r.from === fromName && r.to === toName && r.sourceHandle === connection.sourceHandle && r.targetHandle === connection.targetHandle
-                );
-                if (alreadyExists) return prev;
+            setOntologyModel((prev) => {
+                const sourceComp = prev.ontology.find((c) => c.concept === fromConcept);
+                if (!sourceComp) return prev;
 
-                const targetDataset = prev.datasets.find((d) => d.name === toName);
-                const targetPk = targetDataset?.primary_key?.[0] || `${toName}_id`;
+                const baseRelName = fromConcept === toConcept
+                    ? 'self_related'
+                    : `relates_to_${toConcept.toLowerCase().replace(/\s+/g, '_')}`;
+
+                let relName = baseRelName;
+                let counter = 1;
+                while (sourceComp.relationships?.some((r) => r.name === relName)) {
+                    relName = `${baseRelName}_${counter++}`;
+                }
 
                 const newRel: OssieRelationship = {
-                    name: `${fromName}_to_${toName}_${Date.now()}`,
-                    from: fromName,
-                    to: toName,
-                    from_columns: [targetPk],
-                    to_columns: [targetPk],
-                    sourceHandle: connection.sourceHandle || undefined,
-                    targetHandle: connection.targetHandle || undefined,
-                    label: fromName === toName ? 'is related to' : 'relates to',
-                    description: `Relationship connecting ${fromName} to ${toName}`,
+                    name: relName,
+                    roles: [{ concept: toConcept }],
+                    multiplicity: 'ManyToOne',
+                    verbalizes: [`{${fromConcept}} relates to {${toConcept}}`],
+                    description: `Relationship connecting ${fromConcept} to ${toConcept}`,
                 };
 
                 return {
                     ...prev,
-                    relationships: [...prev.relationships, newRel],
+                    ontology: prev.ontology.map((c) => {
+                        if (c.concept !== fromConcept) return c;
+                        return {
+                            ...c,
+                            relationships: [...(c.relationships || []), newRel],
+                        };
+                    }),
                 };
             });
         },
@@ -353,13 +412,21 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
 
     // Edge deletion handler
     const onEdgesDelete = useCallback((deletedEdges: Edge[]) => {
-        setOssieModel((prev) => {
-            const edgeIds = new Set(deletedEdges.map((e) => e.id));
+        setOntologyModel((prev) => {
+            const toDelete = new Set(deletedEdges.map((e) => e.id));
             return {
                 ...prev,
-                relationships: prev.relationships.filter(
-                    (rel) => !edgeIds.has(`edge-${rel.from}-${rel.to}-${rel.name}`)
-                ),
+                ontology: prev.ontology.map((c) => {
+                    if (!c.relationships) return c;
+                    return {
+                        ...c,
+                        relationships: c.relationships.filter((rel) => {
+                            const target = rel.roles?.[0]?.concept || c.concept;
+                            const edgeId = `edge-${c.concept}-${target}-${rel.name}`;
+                            return !toDelete.has(edgeId);
+                        }),
+                    };
+                }),
             };
         });
     }, []);
@@ -367,57 +434,28 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     // Load Sample Model
     const handleLoadSample = useCallback(() => {
         setIsExpandedView(false);
-        setOssieModel(SAMPLE_OSSIE_MODEL);
-        setNodes((_current) => {
-            return SAMPLE_OSSIE_MODEL.datasets.map((dataset) => ({
-                id: dataset.name,
-                type: 'conceptNode',
-                position: SAMPLE_CONCEPT_POSITIONS[dataset.name] || { x: 100, y: 100 },
-                data: {
-                    dataset,
-                    isExpandedView: false,
-                    onEditConcept: handleEditConcept,
-                    onDeleteConcept: handleDeleteConcept,
-                    onAddField: handleOpenAddField,
-                    onDeleteField: handleDeleteField,
-                    onDeleteMetric: handleDeleteMetric,
-                },
-            }));
-        });
+        setOntologyModel(SAMPLE_OSSIE_ONTOLOGY);
+        setNodePositions(SAMPLE_CONCEPT_POSITIONS);
+        try {
+            localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(SAMPLE_CONCEPT_POSITIONS));
+        } catch {
+            // ignore
+        }
         setTimeout(() => {
             if (rfInstanceRef.current) {
                 rfInstanceRef.current.fitView({ padding: 0.2, duration: 600 });
             }
         }, 100);
-    }, [
-        handleEditConcept,
-        handleDeleteConcept,
-        handleOpenAddField,
-        handleDeleteField,
-        handleDeleteMetric,
-        setNodes,
-    ]);
+    }, []);
 
     // Clear Model
     const handleClear = useCallback(() => {
-        setOssieModel(createEmptyOssieModel('enterprise_ontology'));
+        setOntologyModel(createEmptyOssieOntology('enterprise_ontology'));
     }, []);
 
-    // Active Dataset fields for the field dialog
-    const activeDatasetObj = useMemo(() => {
-        return ossieModel.datasets.find((d) => d.name === activeDatasetForField) || null;
-    }, [ossieModel.datasets, activeDatasetForField]);
-
-    const activeDatasetFieldNames = useMemo(() => {
-        if (!activeDatasetObj) return [];
-        const fNames = (activeDatasetObj.fields || []).map((f) => f.name);
-        const mNames = (activeDatasetObj.metrics || []).map((m) => m.name);
-        return [...fNames, ...mNames];
-    }, [activeDatasetObj]);
-
     const existingConceptNames = useMemo(() => {
-        return ossieModel.datasets.map((d) => d.name);
-    }, [ossieModel.datasets]);
+        return (ontologyModel.ontology || []).map((c) => c.concept);
+    }, [ontologyModel.ontology]);
 
     return (
         <Box
@@ -435,7 +473,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 <ReactFlow
                     nodes={nodes}
                     edges={edges}
-                    onNodesChange={onNodesChange}
+                    onNodesChange={handleCustomNodesChange}
                     onEdgesChange={onEdgesChange}
                     onConnect={onConnect}
                     onEdgesDelete={onEdgesDelete}
@@ -485,21 +523,21 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                             lineHeight: 1.2,
                                         }}
                                     >
-                                        {ossieModel.name}
+                                        {ontologyModel.name}
                                     </Typography>
                                     <Typography
                                         variant="caption"
                                         sx={{ color: 'text.secondary', fontSize: '0.68rem' }}
                                     >
-                                        {ossieModel.datasets.length} concepts • {ossieModel.relationships.length} relationships
+                                        {ontologyModel.ontology.length} concepts • {totalRelationships} relationships
                                     </Typography>
                                 </Box>
                             </Box>
 
-                            <Tooltip title="View Apache Ossie core metadata specification">
+                            <Tooltip title="View Apache Ossie ontology specification">
                                 <Chip
                                     component="a"
-                                    href="https://github.com/apache/ossie/blob/main/core-spec/spec.md"
+                                    href="https://github.com/apache/ossie/blob/main/ontology/ontology.md"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     clickable
@@ -524,7 +562,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 variant="contained"
                                 startIcon={<AddIcon />}
                                 onClick={() => {
-                                    setEditingDataset(null);
+                                    setEditingConcept(null);
                                     setConceptDialogOpen(true);
                                 }}
                                 sx={{
@@ -540,7 +578,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             </Button>
 
                             {/* Expand / Contract View Toggle */}
-                            <Tooltip title={isExpandedView ? "Contract view to show only concept names and relationships" : "Expand view to show fields, types, and metrics"}>
+                            <Tooltip title={isExpandedView ? 'Contract view to show only concept names and relationships' : 'Expand view to show types, attributes, and relationships'}>
                                 <Button
                                     size="small"
                                     variant="outlined"
@@ -559,7 +597,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             </Tooltip>
 
                             {/* Load Sample Ontology */}
-                            <Tooltip title="Load a sample E-Commerce ontology with datasets and relationships">
+                            <Tooltip title="Load sample E-Commerce ontology conforming to Apache Ossie specification">
                                 <Button
                                     size="small"
                                     variant="outlined"
@@ -577,7 +615,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             </Tooltip>
 
                             {/* Clear Canvas */}
-                            {ossieModel.datasets.length > 0 && (
+                            {ontologyModel.ontology.length > 0 && (
                                 <Tooltip title="Clear all concepts and relationships">
                                     <IconButton
                                         size="small"
@@ -635,14 +673,14 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 Build Your Semantic Ontology
                             </Typography>
                             <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
-                                Visually add concepts (logical datasets), attributes, and foreign-key relationships. Everything is automatically formatted and validated according to the Apache Ossie specification.
+                                Visually model entity and value type concepts, relationships, and multiplicity. Everything is automatically formatted and validated according to the Apache Ossie ontology specification.
                             </Typography>
                             <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center' }}>
                                 <Button
                                     variant="contained"
                                     startIcon={<AddIcon />}
                                     onClick={() => {
-                                        setEditingDataset(null);
+                                        setEditingConcept(null);
                                         setConceptDialogOpen(true);
                                     }}
                                     sx={{ bgcolor: '#3b82f6', textTransform: 'none', fontWeight: 600 }}
@@ -666,33 +704,34 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             {/* Ossie Spec YAML Side Panel */}
             <OssieSidePanel
                 open={sidePanelOpen}
-                model={ossieModel}
+                model={ontologyModel}
                 onClose={() => setSidePanelOpen(false)}
             />
 
             {/* Concept Add / Edit Dialog */}
             <ConceptDialog
                 open={conceptDialogOpen}
-                initialDataset={editingDataset}
+                initialConcept={editingConcept}
                 existingNames={existingConceptNames}
                 onClose={() => {
                     setConceptDialogOpen(false);
-                    setEditingDataset(null);
+                    setEditingConcept(null);
                 }}
                 onSave={handleSaveConcept}
             />
 
-            {/* Field / Metric Add Dialog */}
-            <FieldDialog
-                open={fieldDialogOpen}
-                datasetName={activeDatasetForField}
-                existingFieldNames={activeDatasetFieldNames}
+            {/* Relationship Add / Edit Dialog */}
+            <RelationshipDialog
+                open={relationshipDialogOpen}
+                sourceConcept={activeConceptForRel}
+                initialRelationship={editingRelationship}
+                availableConcepts={existingConceptNames}
                 onClose={() => {
-                    setFieldDialogOpen(false);
-                    setActiveDatasetForField(null);
+                    setRelationshipDialogOpen(false);
+                    setActiveConceptForRel(null);
+                    setEditingRelationship(null);
                 }}
-                onSaveField={handleSaveField}
-                onSaveMetric={handleSaveMetric}
+                onSave={handleSaveRelationship}
             />
         </Box>
     );

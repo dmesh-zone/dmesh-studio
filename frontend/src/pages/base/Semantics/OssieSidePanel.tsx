@@ -34,13 +34,13 @@ import {
     OpenInNew as OpenInNewIcon,
 } from '@mui/icons-material';
 import YAML from 'yaml';
-import { OssieModel } from './types';
+import { OssieOntology } from './types';
 import InteractiveYaml from '../../../InteractiveYaml';
 import { useThemeContext } from '../../../ThemeContext';
 
 interface OssieSidePanelProps {
     open: boolean;
-    model: OssieModel;
+    model: OssieOntology;
     onClose: () => void;
 }
 
@@ -50,11 +50,15 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({ open, model, onC
     const [filterText, setFilterText] = useState('');
     const [copied, setCopied] = useState(false);
 
+    const totalRels = React.useMemo(() => {
+        return (model.ontology || []).reduce((acc, c) => acc + (c.relationships?.length || 0), 0);
+    }, [model.ontology]);
+
     const yamlString = React.useMemo(() => {
         try {
             return YAML.stringify(model);
         } catch (e) {
-            console.error('Failed to stringify Ossie model', e);
+            console.error('Failed to stringify Ossie ontology', e);
             return '';
         }
     }, [model]);
@@ -71,7 +75,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({ open, model, onC
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', `${model.name || 'ossie-spec'}.yaml`);
+        link.setAttribute('download', `${model.name || 'ossie-ontology'}.yaml`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -114,12 +118,12 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({ open, model, onC
                 <Box sx={{ minWidth: 0 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                            Ossie Spec YAML
+                            Ossie Ontology Spec YAML
                         </Typography>
-                        <Tooltip title="View Apache Ossie core metadata spec specification">
+                        <Tooltip title="View Apache Ossie Ontology specification">
                             <Chip
                                 component="a"
-                                href="https://github.com/apache/ossie/blob/main/core-spec/spec.md"
+                                href="https://github.com/apache/ossie/blob/main/ontology/ontology.md"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 clickable
@@ -138,7 +142,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({ open, model, onC
                         </Tooltip>
                     </Box>
                     <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
-                        {model.name} • {model.datasets.length} concepts • {model.relationships.length} relationships
+                        {model.name} • {(model.ontology || []).length} concepts • {totalRels} relationships
                     </Typography>
                 </Box>
 

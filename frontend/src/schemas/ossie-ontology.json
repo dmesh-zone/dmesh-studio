@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/apache/ossie/ontology/ontology.json",
+  "title": "Apache Ossie Ontology Metadata Specification",
+  "description": "JSON Schema for validating Apache Ossie ontology definitions",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string",
+      "const": "0.2.0.dev0",
+      "description": "Ontology specification version"
+    },
+    "name": {
+      "type": "string",
+      "description": "Unique identifier for the ontology"
+    },
+    "description": {
+      "type": "string",
+      "description": "Human-readable description"
+    },
+    "ai_context": {
+      "type": ["string", "object"],
+      "description": "Additional context for AI tools"
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Expression"
+      },
+      "description": "Expressions that constrain the population of this ontology"
+    },
+    "ontology": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/OntologyComponent"
+      },
+      "minItems": 1,
+      "description": "Components that define the concepts and relationships in this ontology"
+    },
+    "ontology_mappings": {
+      "type": "array",
+      "description": "Deprecated. Embedded ontology maps, accepted only so existing documents continue to validate; write mappings as standalone documents validated against ontology/mapping.json instead.",
+      "deprecated": true,
+      "items": {
+        "type": "object"
+      }
+    },
+    "prefixes": {
+      "type": "object",
+      "description": "Maps namespace prefixes to the IRIs they abbreviate, enabling QName expansion (e.g., 'foaf' -> 'http://xmlns.com/foaf/0.1/').",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": ["version", "name", "ontology"],
+  "additionalProperties": false,
+  "$defs": {
+    "OntologyComponent": {
+      "type": "object",
+      "description": "Ontology component that defines a single concept and any relationships that are keyed primarily by that concept",
+      "properties": {
+        "concept": {
+          "type": "string",
+          "description": "Unique name of the concept defined by this component"
+        },
+        "type": {
+          "$ref": "#/$defs/ConceptType"
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the concept"
+        },
+        "extends": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Indicates that this concept extends one or more other concepts"
+        },
+        "derived_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expression"
+          },
+          "description": "Expressions that define how this concept is derived"
+        },
+        "identify_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of relationships to use as the preferred identifier of this concept"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expression"
+          },
+          "description": "Expressions that constrain the population of this concept"
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Relationship"
+          },
+          "description": "Defines relationships that pertain primarily to the concept defined in this component"
+        },
+        "iri": {
+          "type": "string",
+          "description": "Optional global identifier for this concept, expressed as a full IRI or as a QName (prefix:local) resolved against the ontology-level 'prefixes' map."
+        }
+      },
+      "required": ["concept", "type"],
+      "additionalProperties": false
+    },
+    "Expression": {
+      "type": "string",
+      "description": "ANSI SQL expression"
+    },
+    "Relationship": {
+      "type": "object",
+      "description": "Relationship between concepts in the ontology",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the relationship"
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the relationship"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Role"
+          },
+          "description": "Additional roles in this relationship"
+        },
+        "multiplicity": {
+          "$ref": "#/$defs/Multiplicity"
+        },
+        "derived_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expression"
+          },
+          "description": "Expressions that define how this concept is derived"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Expression"
+          },
+          "description": "Expressions that constrain the population of this relationship"
+        },
+        "verbalizes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Natural language expressions that verbalize this relationship"
+        },
+        "iri": {
+          "type": "string",
+          "description": "Optional global identifier for this relationship, expressed as a full IRI or as a QName (prefix:local) resolved against the ontology-level 'prefixes' map."
+        }
+      },
+      "required": ["name", "verbalizes"],
+      "additionalProperties": false
+    },
+    "ConceptType": {
+      "type": "string",
+      "enum": ["EntityType", "ValueType"],
+      "description": "A concept is either an entity type or a value type"
+    },
+    "Role": {
+      "type": "object",
+      "description": "Role in some relationship (the container)",
+      "properties": {
+        "concept": {
+          "type": "string",
+          "description": "Name of the concept playing this role"
+        },
+        "name": {
+          "type": "string",
+          "description": "Optional name of this role, used when the same concept plays multiple roles in the same relationship"
+        }
+      },
+      "required": ["concept"],
+      "additionalProperties": false
+    },
+    "Multiplicity": {
+      "type": "string",
+      "enum": ["ManyToOne", "OneToOne"],
+      "description": "Relationship multiplicity"
+    }
+  }
+}

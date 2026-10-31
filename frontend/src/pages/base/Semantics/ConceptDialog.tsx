@@ -25,97 +25,109 @@ import {
     Box,
     Typography,
     Alert,
+    FormControl,
+    FormLabel,
+    RadioGroup,
+    FormControlLabel,
+    Radio,
+    Autocomplete,
+    Chip,
 } from '@mui/material';
 import { Schema as SchemaIcon } from '@mui/icons-material';
-import { OssieDataset } from './types';
+import { OssieConcept, ConceptType, BUILT_IN_CONCEPTS } from './types';
 
 interface ConceptDialogProps {
     open: boolean;
-    initialDataset?: OssieDataset | null;
+    initialConcept?: OssieConcept | null;
     existingNames: string[];
     onClose: () => void;
-    onSave: (dataset: OssieDataset) => void;
+    onSave: (concept: OssieConcept) => void;
 }
 
 export const ConceptDialog: React.FC<ConceptDialogProps> = ({
     open,
-    initialDataset,
+    initialConcept,
     existingNames,
     onClose,
     onSave,
 }) => {
-    const isEdit = Boolean(initialDataset);
+    const isEdit = Boolean(initialConcept);
 
-    const [name, setName] = useState('');
-    const [source, setSource] = useState('');
+    const [concept, setConcept] = useState('');
+    const [type, setType] = useState<ConceptType>('EntityType');
     const [description, setDescription] = useState('');
-    const [primaryKey, setPrimaryKey] = useState('');
+    const [extendsValues, setExtendsValues] = useState<string[]>([]);
+    const [identifyBy, setIdentifyBy] = useState('');
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         if (open) {
-            if (initialDataset) {
-                setName(initialDataset.name);
-                setSource(initialDataset.source || '');
-                setDescription(initialDataset.description || '');
-                setPrimaryKey((initialDataset.primary_key || []).join(', '));
+            if (initialConcept) {
+                setConcept(initialConcept.concept);
+                setType(initialConcept.type);
+                setDescription(initialConcept.description || '');
+                setExtendsValues(initialConcept.extends || []);
+                setIdentifyBy((initialConcept.identify_by || []).join(', '));
             } else {
-                setName('');
-                setSource('');
+                setConcept('');
+                setType('EntityType');
                 setDescription('');
-                setPrimaryKey('');
+                setExtendsValues([]);
+                setIdentifyBy('');
             }
             setError(null);
         }
-    }, [open, initialDataset]);
+    }, [open, initialConcept]);
 
     const handleSave = () => {
-        const trimmedName = name.trim().replace(/\s+/g, '_');
-        if (!trimmedName) {
+        const trimmedConcept = concept.trim().replace(/\s+/g, '_');
+        if (!trimmedConcept) {
             setError('Concept name is required.');
             return;
         }
 
         // Check duplicate name if not editing same item
-        if (!isEdit && existingNames.includes(trimmedName)) {
-            setError(`A concept named '${trimmedName}' already exists.`);
+        if (!isEdit && existingNames.includes(trimmedConcept)) {
+            setError(`A concept named '${trimmedConcept}' already exists in this ontology.`);
             return;
         }
-        if (isEdit && initialDataset && initialDataset.name !== trimmedName && existingNames.includes(trimmedName)) {
-            setError(`A concept named '${trimmedName}' already exists.`);
+        if (isEdit && initialConcept && initialConcept.concept !== trimmedConcept && existingNames.includes(trimmedConcept)) {
+            setError(`A concept named '${trimmedConcept}' already exists in this ontology.`);
             return;
         }
 
-        const pkList = primaryKey
+        const identifyList = identifyBy
             .split(',')
-            .map((s) => s.trim().toLowerCase())
+            .map((s) => s.trim())
             .filter(Boolean);
 
-        const newDataset: OssieDataset = {
-            ...(initialDataset || {}),
-            name: trimmedName,
-            source: source.trim() || `${trimmedName}_table`,
-            description: description.trim(),
-            primary_key: pkList,
-            fields: initialDataset?.fields || (pkList.length > 0 ? pkList.map(pk => ({
-                name: pk,
-                datatype: 'String',
-                description: 'Primary identifier',
-                expression: { sql: pk }
-            })) : []),
-            metrics: initialDataset?.metrics || [],
+        const newConcept: OssieConcept = {
+            ...(initialConcept || {}),
+            concept: trimmedConcept,
+            type,
+            ...(description.trim() ? { description: description.trim() } : {}),
+            ...(extendsValues.length > 0 ? { extends: extendsValues } : {}),
+            ...(identifyList.length > 0 ? { identify_by: identifyList } : {}),
+            relationships: initialConcept?.relationships || [],
         };
 
-        onSave(newDataset);
+        onSave(newConcept);
         onClose();
     };
+
+    const extendsOptions = Array.from(
+        new Set([
+            ...BUILT_IN_CONCEPTS,
+            ...existingNames.filter((n) => n !== concept.trim()),
+        ])
+    );
 
     return (
         <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
             <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <SchemaIcon sx={{ color: '#3b82f6' }} />
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                    {isEdit ? 'Edit Concept (Logical Dataset)' : 'Add New Concept (Logical Dataset)'}
+                    {isEdit ? 'Edit Ontology Concept' : 'Add New Ontology Concept'}
                 </Typography>
             </DialogTitle>
 
@@ -126,44 +138,97 @@ export const ConceptDialog: React.FC<ConceptDialogProps> = ({
                     </Alert>
                 )}
 
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pt: 1 }}>
                     <TextField
                         label="Concept Name"
-                        placeholder="e.g. customer, order, product"
-                        value={name}
+                        placeholder="e.g. Order, Customer, Article, SocialSecurityNr"
+                        value={concept}
                         onChange={(e) => {
-                            setName(e.target.value);
+                            setConcept(e.target.value);
                             setError(null);
                         }}
                         required
                         fullWidth
                         size="small"
-                        helperText="Unique identifier for the logical dataset in the Ossie ontology"
+                        helperText="Unique identifier for this concept in the Apache Ossie ontology"
                     />
 
+                    {/* Concept Type Selector */}
+                    <FormControl component="fieldset">
+                        <FormLabel sx={{ fontSize: '0.82rem', fontWeight: 600, color: 'text.primary', mb: 0.5 }}>
+                            Concept Type (Ossie ConceptType)
+                        </FormLabel>
+                        <RadioGroup
+                            row
+                            value={type}
+                            onChange={(e) => setType(e.target.value as ConceptType)}
+                        >
+                            <FormControlLabel
+                                value="EntityType"
+                                control={<Radio size="small" sx={{ color: '#3b82f6', '&.Mui-checked': { color: '#3b82f6' } }} />}
+                                label={
+                                    <Box>
+                                        <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                                            EntityType
+                                        </Typography>
+                                        <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: '0.72rem' }}>
+                                            Real-world entity referenced by relations
+                                        </Typography>
+                                    </Box>
+                                }
+                                sx={{ mr: 3 }}
+                            />
+                            <FormControlLabel
+                                value="ValueType"
+                                control={<Radio size="small" sx={{ color: '#8b5cf6', '&.Mui-checked': { color: '#8b5cf6' } }} />}
+                                label={
+                                    <Box>
+                                        <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                                            ValueType
+                                        </Typography>
+                                        <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontSize: '0.72rem' }}>
+                                            Data type with semantic meaning
+                                        </Typography>
+                                    </Box>
+                                }
+                            />
+                        </RadioGroup>
+                    </FormControl>
+
+                    {/* Extends (Supertypes) */}
+                    <Autocomplete
+                        multiple
+                        freeSolo
+                        options={extendsOptions}
+                        value={extendsValues}
+                        onChange={(_e, newValue) => setExtendsValues(newValue)}
+                        renderInput={(params) => (
+                            <TextField
+                                {...params}
+                                label="Extends (Supertypes)"
+                                placeholder="e.g. Any, String, Integer, Person"
+                                size="small"
+                                fullWidth
+                                helperText="Names of supertypes this concept extends (e.g., Any, Integer, String)"
+                            />
+                        )}
+                    />
+
+                    {/* Identify By (Preferred Identifiers) */}
                     <TextField
-                        label="Physical Source Table/Query"
-                        placeholder="e.g. analytics.crm.customers"
-                        value={source}
-                        onChange={(e) => setSource(e.target.value)}
+                        label="Identify By"
+                        placeholder="e.g. order_id, nr (comma-separated)"
+                        value={identifyBy}
+                        onChange={(e) => setIdentifyBy(e.target.value)}
                         fullWidth
                         size="small"
-                        helperText="Reference to underlying physical storage, view, or database source"
+                        helperText="Names of relationships that uniquely reference objects of this concept"
                     />
 
-                    <TextField
-                        label="Primary Key Field(s)"
-                        placeholder="e.g. customer_id (comma-separated if composite)"
-                        value={primaryKey}
-                        onChange={(e) => setPrimaryKey(e.target.value)}
-                        fullWidth
-                        size="small"
-                        helperText="Unique identifier fields for rows in this dataset"
-                    />
-
+                    {/* Description */}
                     <TextField
                         label="Description"
-                        placeholder="Describe the business concept, purpose, or role in the ontology..."
+                        placeholder="Describe the conceptual role, business domain, or purpose in the ontology..."
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
                         multiline
@@ -178,7 +243,11 @@ export const ConceptDialog: React.FC<ConceptDialogProps> = ({
                 <Button onClick={onClose} color="inherit">
                     Cancel
                 </Button>
-                <Button onClick={handleSave} variant="contained" sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' } }}>
+                <Button
+                    onClick={handleSave}
+                    variant="contained"
+                    sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' } }}
+                >
                     {isEdit ? 'Save Changes' : 'Create Concept'}
                 </Button>
             </DialogActions>
