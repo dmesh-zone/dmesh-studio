@@ -67,7 +67,7 @@ import { useThemeContext } from '../../../ThemeContext';
 import ConceptNode, { ConceptNodeData } from './ConceptNode';
 import ConceptDialog from './ConceptDialog';
 import { RelationshipDialog } from './RelationshipDialog';
-import { OssieSidePanel } from './OssieSidePanel';
+import { OssieSidePanel, SelectedRelationshipInfo } from './OssieSidePanel';
 import OntologyEdge from './OntologyEdge';
 import { ModelSaveDialog } from './ModelSaveDialog';
 import {
@@ -131,6 +131,27 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const [activeConceptForRel, setActiveConceptForRel] = useState<string | null>(null);
     const [editingRelationship, setEditingRelationship] = useState<OssieRelationship | null>(null);
 
+    // Concept & Relationship Selection & Side Panel State
+    const [selectedConceptName, setSelectedConceptName] = useState<string | null>(null);
+    const [selectedRelationship, setSelectedRelationship] = useState<SelectedRelationshipInfo | null>(null);
+    const [sidePanelViewMode, setSidePanelViewMode] = useState<'visual' | 'yaml'>('visual');
+
+    const handleSelectConcept = useCallback((conceptName: string | null) => {
+        setSelectedConceptName(conceptName);
+        setSelectedRelationship(null);
+        if (conceptName) {
+            setSidePanelViewMode('visual');
+            setSidePanelOpen(true);
+        }
+    }, []);
+
+    const handleSelectRelationship = useCallback((sourceConcept: string, relName: string) => {
+        setSelectedConceptName(null);
+        setSelectedRelationship({ sourceConcept, relationshipName: relName });
+        setSidePanelViewMode('visual');
+        setSidePanelOpen(true);
+    }, []);
+
     // UI state for model dropdown menu, save dialog, and snackbar notifications
     const [modelMenuAnchor, setModelMenuAnchor] = useState<null | HTMLElement>(null);
     const [saveDialogOpen, setSaveDialogOpen] = useState(false);
@@ -177,6 +198,9 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     }, []);
 
     const handleDeleteConcept = useCallback((conceptName: string) => {
+        if (selectedConceptName === conceptName) {
+            setSelectedConceptName(null);
+        }
         setOntologyModel((prev) => ({
             ...prev,
             ontology: prev.ontology
@@ -188,13 +212,17 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     ),
                 })),
         }));
-    }, []);
+    }, [selectedConceptName]);
 
     // Save Concept (Add or Edit)
     const handleSaveConcept = useCallback((savedConcept: OssieConcept) => {
         setOntologyModel((prev) => {
             const exists = prev.ontology.some((c) => c.concept === savedConcept.concept);
             const isRenaming = editingConcept && editingConcept.concept !== savedConcept.concept;
+
+            if (isRenaming && selectedConceptName === editingConcept.concept) {
+                setSelectedConceptName(savedConcept.concept);
+            }
 
             let updatedOntology: OssieConcept[];
             if (isRenaming) {
@@ -238,7 +266,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             };
         });
         setEditingConcept(null);
-    }, [editingConcept]);
+    }, [editingConcept, selectedConceptName]);
 
     // Relationship Handlers
     const handleOpenAddRelationship = useCallback((conceptName: string) => {
@@ -247,39 +275,64 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setRelationshipDialogOpen(true);
     }, []);
 
-    const handleDeleteRelationship = useCallback((sourceConcept: string, relName: string) => {
-        setOntologyModel((prev) => ({
-            ...prev,
-            ontology: prev.ontology.map((c) => {
-                if (c.concept !== sourceConcept) return c;
-                return {
-                    ...c,
-                    relationships: (c.relationships || []).filter((r) => r.name !== relName),
-                };
-            }),
-        }));
-    }, []);
+    const handleDeleteRelationship = useCallback(
+        (sourceConcept: string, relName: string) => {
+            setOntologyModel((prev) => ({
+                ...prev,
+                ontology: prev.ontology.map((c) => {
+                    if (c.concept !== sourceConcept) return c;
+                    return {
+                        ...c,
+                        relationships: (c.relationships || []).filter((r) => r.name !== relName),
+                    };
+                }),
+            }));
 
-    const handleSaveRelationship = useCallback((sourceConcept: string, relationship: OssieRelationship) => {
-        setOntologyModel((prev) => ({
-            ...prev,
-            ontology: prev.ontology.map((c) => {
-                if (c.concept !== sourceConcept) return c;
-                const existingRels = c.relationships || [];
-                const idx = existingRels.findIndex((r) => r.name === relationship.name);
-                let updatedRels: OssieRelationship[];
-                if (idx >= 0) {
-                    updatedRels = existingRels.map((r, i) => (i === idx ? relationship : r));
-                } else {
-                    updatedRels = [...existingRels, relationship];
-                }
-                return {
-                    ...c,
-                    relationships: updatedRels,
-                };
-            }),
-        }));
-    }, []);
+            if (
+                selectedRelationship &&
+                selectedRelationship.sourceConcept === sourceConcept &&
+                selectedRelationship.relationshipName === relName
+            ) {
+                setSelectedRelationship(null);
+                setSelectedConceptName(sourceConcept);
+            }
+            setSnackbarMsg(`Deleted relationship "${relName}"`);
+        },
+        [selectedRelationship]
+    );
+
+    const handleSaveRelationship = useCallback(
+        (sourceConcept: string, relationship: OssieRelationship, oldRelationshipName?: string) => {
+            setOntologyModel((prev) => ({
+                ...prev,
+                ontology: prev.ontology.map((c) => {
+                    if (c.concept !== sourceConcept) return c;
+                    const existingRels = c.relationships || [];
+                    const searchName = oldRelationshipName || relationship.name;
+                    const idx = existingRels.findIndex((r) => r.name === searchName);
+                    let updatedRels: OssieRelationship[];
+                    if (idx >= 0) {
+                        updatedRels = existingRels.map((r, i) => (i === idx ? relationship : r));
+                    } else {
+                        updatedRels = [...existingRels, relationship];
+                    }
+                    return {
+                        ...c,
+                        relationships: updatedRels,
+                    };
+                }),
+            }));
+
+            if (selectedRelationship && selectedRelationship.sourceConcept === sourceConcept) {
+                setSelectedRelationship({
+                    sourceConcept,
+                    relationshipName: relationship.name,
+                });
+            }
+            setSnackbarMsg(`Updated relationship "${relationship.name}"`);
+        },
+        [selectedRelationship]
+    );
 
     // Build React Flow Nodes & Edges from Ossie Ontology Model
     const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -319,6 +372,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     onDeleteConcept: handleDeleteConcept,
                     onAddRelationship: handleOpenAddRelationship,
                     onDeleteRelationship: handleDeleteRelationship,
+                    onSelectConcept: handleSelectConcept,
+                    isSelected: selectedConceptName === conceptObj.concept,
                 };
 
                 return {
@@ -337,6 +392,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         handleDeleteConcept,
         handleOpenAddRelationship,
         handleDeleteRelationship,
+        handleSelectConcept,
+        selectedConceptName,
         nodePositions,
         setNodes,
     ]);
@@ -352,6 +409,12 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     continue;
                 }
 
+                const isSelected = Boolean(
+                    selectedRelationship &&
+                    selectedRelationship.sourceConcept === conceptObj.concept &&
+                    selectedRelationship.relationshipName === rel.name
+                );
+
                 newEdges.push({
                     id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
                     source: conceptObj.concept,
@@ -363,23 +426,33 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                         isExpandedView,
                         verbalizes: rel.verbalizes,
                         multiplicity: rel.multiplicity,
+                        isSelected,
+                        onSelectRelationship: handleSelectRelationship,
                     },
                     markerEnd: {
                         type: MarkerType.ArrowClosed,
-                        color: isDark ? '#94a3b8' : '#8da4be',
-                        width: 14,
-                        height: 14,
+                        color: isSelected ? '#3b82f6' : (isDark ? '#94a3b8' : '#8da4be'),
+                        width: isSelected ? 16 : 14,
+                        height: isSelected ? 16 : 14,
                     },
                     style: {
-                        stroke: isDark ? '#94a3b8' : '#8da4be',
-                        strokeWidth: 1.6,
+                        stroke: isSelected ? '#3b82f6' : (isDark ? '#94a3b8' : '#8da4be'),
+                        strokeWidth: isSelected ? 2.5 : 1.6,
                     },
                 });
             }
         }
 
         setEdges(newEdges);
-    }, [entityConcepts, entityNamesSet, isExpandedView, isDark, setEdges]);
+    }, [
+        entityConcepts,
+        entityNamesSet,
+        isExpandedView,
+        isDark,
+        setEdges,
+        selectedRelationship,
+        handleSelectRelationship,
+    ]);
 
     // Handle user drawing a connection between two concepts
     const onConnect = useCallback(
@@ -453,6 +526,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const applyModel = useCallback(
         (targetName: string, targetModel: OssieOntology, targetPositions: Record<string, { x: number; y: number }>) => {
             setCurrentModelName(targetName);
+            setSelectedConceptName(null);
+            setSelectedRelationship(null);
             setOntologyModel(targetModel);
             setNodePositions(targetPositions);
 
@@ -476,6 +551,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                         onDeleteConcept: handleDeleteConcept,
                         onAddRelationship: handleOpenAddRelationship,
                         onDeleteRelationship: handleDeleteRelationship,
+                        onSelectConcept: handleSelectConcept,
+                        isSelected: false,
                     },
                 };
             });
@@ -609,6 +686,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     // Clear Model
     const handleClear = useCallback(() => {
         const empty = createEmptyOssieOntology(currentModelName);
+        setSelectedConceptName(null);
+        setSelectedRelationship(null);
         setOntologyModel(empty);
         setNodes([]);
         setEdges([]);
@@ -639,6 +718,12 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     onEdgesChange={onEdgesChange}
                     onConnect={onConnect}
                     onEdgesDelete={onEdgesDelete}
+                    onNodeClick={(_event, node) => handleSelectConcept(node.id)}
+                    onEdgeClick={(_event, edge) => {
+                        if (edge.source && edge.label) {
+                            handleSelectRelationship(edge.source, edge.label as string);
+                        }
+                    }}
                     nodeTypes={nodeTypes}
                     edgeTypes={edgeTypes}
                     colorMode={isDark ? 'dark' : 'light'}
@@ -992,18 +1077,27 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             {/* View Ossie YAML Side Panel Toggle */}
                             <Button
                                 size="small"
-                                variant={sidePanelOpen ? 'contained' : 'outlined'}
+                                variant={sidePanelOpen && selectedConceptName === null && selectedRelationship === null ? 'contained' : 'outlined'}
                                 startIcon={<CodeIcon />}
-                                onClick={() => setSidePanelOpen((prev) => !prev)}
+                                onClick={() => {
+                                    if (sidePanelOpen && selectedConceptName === null && selectedRelationship === null) {
+                                        setSidePanelOpen(false);
+                                    } else {
+                                        setSelectedConceptName(null);
+                                        setSelectedRelationship(null);
+                                        setSidePanelViewMode('yaml');
+                                        setSidePanelOpen(true);
+                                    }
+                                }}
                                 sx={{
                                     textTransform: 'none',
                                     fontSize: '0.78rem',
-                                    bgcolor: sidePanelOpen ? (isDark ? '#333333' : '#e2e8f0') : 'transparent',
+                                    bgcolor: sidePanelOpen && selectedConceptName === null && selectedRelationship === null ? (isDark ? '#333333' : '#e2e8f0') : 'transparent',
                                     color: isDark ? '#ffffff' : '#0f172a',
                                     borderColor: isDark ? '#444444' : '#cbd5e1',
                                 }}
                             >
-                                {sidePanelOpen ? 'Hide Ossie YAML' : 'View Ossie YAML'}
+                                {sidePanelOpen && selectedConceptName === null && selectedRelationship === null ? 'Hide Model YAML' : 'View Model YAML'}
                             </Button>
                         </Box>
                     </Panel>
@@ -1068,11 +1162,25 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 )}
             </Box>
 
-            {/* Ossie Spec YAML Side Panel */}
+            {/* Ossie Spec / Concept / Relationship Side Panel */}
             <OssieSidePanel
                 open={sidePanelOpen}
                 model={ontologyModel}
-                onClose={() => setSidePanelOpen(false)}
+                selectedConceptName={selectedConceptName}
+                selectedRelationship={selectedRelationship}
+                initialViewMode={sidePanelViewMode}
+                availableConcepts={existingConceptNames}
+                onClose={() => {
+                    setSidePanelOpen(false);
+                    setSelectedConceptName(null);
+                    setSelectedRelationship(null);
+                }}
+                onSelectConcept={handleSelectConcept}
+                onSelectRelationship={setSelectedRelationship}
+                onEditConcept={handleEditConcept}
+                onAddRelationship={handleOpenAddRelationship}
+                onSaveRelationship={handleSaveRelationship}
+                onDeleteRelationship={handleDeleteRelationship}
             />
 
             {/* Concept Add / Edit Dialog */}

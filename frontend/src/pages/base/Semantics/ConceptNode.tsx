@@ -94,6 +94,8 @@ export interface ConceptNodeData {
     onDeleteConcept: (conceptName: string) => void;
     onAddRelationship: (conceptName: string) => void;
     onDeleteRelationship: (sourceConcept: string, relName: string) => void;
+    onSelectConcept?: (conceptName: string) => void;
+    isSelected?: boolean;
 }
 
 const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
@@ -105,6 +107,8 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
         onDeleteConcept,
         onAddRelationship,
         onDeleteRelationship,
+        onSelectConcept,
+        isSelected,
     } = data as ConceptNodeData;
     const { mode } = useThemeContext();
     const isDark = mode === 'dark';
@@ -172,14 +176,23 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
             <Box
                 onMouseEnter={handleMouseEnter}
                 onMouseLeave={handleMouseLeave}
+                onClick={() => {
+                    onSelectConcept?.(conceptObj.concept);
+                }}
                 sx={{
                     position: 'relative',
                     borderRadius: '24px',
                     bgcolor: isDark ? '#1e293b' : '#ffffff',
                     border: '2px solid',
-                    borderColor: isHovered ? '#2563eb' : isValueType ? '#8b5cf6' : '#3b82f6',
-                    boxShadow: selected
-                        ? '0 0 0 3px rgba(59, 130, 246, 0.35), 0 4px 12px rgba(59, 130, 246, 0.25)'
+                    borderColor: (selected || isSelected)
+                        ? '#2563eb'
+                        : isHovered
+                        ? '#2563eb'
+                        : isValueType
+                        ? '#8b5cf6'
+                        : '#3b82f6',
+                    boxShadow: (selected || isSelected)
+                        ? '0 0 0 3px rgba(59, 130, 246, 0.4), 0 4px 16px rgba(59, 130, 246, 0.28)'
                         : isHovered
                         ? '0 4px 12px rgba(59, 130, 246, 0.2)'
                         : '0 1px 3px rgba(0, 0, 0, 0.06)',
@@ -189,7 +202,7 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: 1.25,
-                    cursor: 'grab',
+                    cursor: 'pointer',
                     transition: 'all 0.2s ease',
                     minWidth: 120,
                     userSelect: 'none',
@@ -334,26 +347,30 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
         <Box
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
+            onClick={() => {
+                onSelectConcept?.(conceptObj.concept);
+            }}
             sx={{
                 width: 200,
                 borderRadius: '6px',
                 bgcolor: isDark ? '#1e293b' : '#ffffff',
                 border: '1px solid',
-                borderColor: selected
-                    ? '#3b82f6'
+                borderColor: (selected || isSelected)
+                    ? '#2563eb'
                     : isHovered
                     ? '#3b82f6'
                     : isDark
                     ? '#334155'
                     : '#cbd5e1',
-                boxShadow: selected
-                    ? '0 0 0 2px rgba(59, 130, 246, 0.3), 0 4px 12px rgba(59, 130, 246, 0.15)'
+                boxShadow: (selected || isSelected)
+                    ? '0 0 0 2px rgba(59, 130, 246, 0.4), 0 4px 16px rgba(59, 130, 246, 0.25)'
                     : isHovered
                     ? '0 4px 12px rgba(0, 0, 0, 0.08)'
                     : '0 1px 3px rgba(0, 0, 0, 0.04)',
                 overflow: 'hidden',
                 transition: 'all 0.15s ease',
                 position: 'relative',
+                cursor: 'pointer',
                 '&:hover .header-actions': {
                     opacity: 1,
                 },

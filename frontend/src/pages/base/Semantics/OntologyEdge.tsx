@@ -32,6 +32,8 @@ export interface OntologyEdgeData {
     isExpandedView?: boolean;
     verbalizes?: string[];
     multiplicity?: string;
+    isSelected?: boolean;
+    onSelectRelationship?: (sourceConcept: string, relName: string) => void;
 }
 
 /**
@@ -228,9 +230,13 @@ export const OntologyEdge = memo(({
         targetCardY = ty - uy * endOffset + py * perpDist;
     }
 
+    const isSelected = Boolean(edgeData?.isSelected);
+
     const defaultEdgeStyle: React.CSSProperties = {
-        stroke: isDark ? '#94a3b8' : '#8da4be',
-        strokeWidth: 1.6,
+        stroke: isSelected ? '#3b82f6' : (isDark ? '#94a3b8' : '#8da4be'),
+        strokeWidth: isSelected ? 2.5 : 1.6,
+        filter: isSelected ? 'drop-shadow(0 0 5px rgba(59, 130, 246, 0.6))' : 'none',
+        cursor: 'pointer',
         ...style,
     };
 
@@ -240,19 +246,33 @@ export const OntologyEdge = memo(({
             {label && (
                 <EdgeLabelRenderer>
                     <div
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            edgeData?.onSelectRelationship?.(source, label as string);
+                        }}
                         style={{
                             position: 'absolute',
                             transform: `translate(-50%, -50%) translate(${labelPositionX}px, ${labelPositionY}px)`,
                             fontSize: 11.5,
                             fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                            fontWeight: 500,
-                            color: isDark ? '#94a3b8' : '#64748b',
-                            background: isDark ? 'rgba(20, 20, 20, 0.92)' : 'rgba(255, 255, 255, 0.92)',
-                            padding: '1px 6px',
-                            borderRadius: '4px',
+                            fontWeight: isSelected ? 700 : 500,
+                            color: isSelected
+                                ? (isDark ? '#93c5fd' : '#1d4ed8')
+                                : (isDark ? '#94a3b8' : '#64748b'),
+                            background: isDark ? 'rgba(20, 20, 20, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            border: isSelected
+                                ? '1.5px solid #3b82f6'
+                                : '1px solid ' + (isDark ? '#334155' : '#e2e8f0'),
+                            boxShadow: isSelected
+                                ? '0 0 0 2px rgba(59, 130, 246, 0.35), 0 2px 8px rgba(59, 130, 246, 0.2)'
+                                : '0 1px 3px rgba(0, 0, 0, 0.08)',
                             pointerEvents: 'all',
                             userSelect: 'none',
                             whiteSpace: 'nowrap',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
                         }}
                     >
                         {label}
