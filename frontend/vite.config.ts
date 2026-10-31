@@ -13,6 +13,9 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom']
   },
+  optimizeDeps: {
+    include: ['@mui/icons-material', '@mui/material', '@xyflow/react', 'yaml'],
+  },
   server: {
     proxy: {
       '/dmesh': {
