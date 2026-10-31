@@ -463,6 +463,57 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setIsExpandedView(false);
         setOntologyModel(SAMPLE_OSSIE_ONTOLOGY);
         setNodePositions(SAMPLE_CONCEPT_POSITIONS);
+
+        const sampleEntities = SAMPLE_OSSIE_ONTOLOGY.ontology.filter((c) => c.type !== 'ValueType');
+        const entityNames = new Set(sampleEntities.map((c) => c.concept));
+        const initialNodes: Node[] = sampleEntities.map((conceptObj) => ({
+            id: conceptObj.concept,
+            type: 'conceptNode',
+            position: SAMPLE_CONCEPT_POSITIONS[conceptObj.concept] || { x: 100, y: 100 },
+            data: {
+                conceptObj,
+                isExpandedView: false,
+                entityNames,
+                onEditConcept: handleEditConcept,
+                onDeleteConcept: handleDeleteConcept,
+                onAddRelationship: handleOpenAddRelationship,
+                onDeleteRelationship: handleDeleteRelationship,
+            },
+        }));
+        setNodes(initialNodes);
+
+        const sampleEdges: Edge[] = [];
+        for (const conceptObj of sampleEntities) {
+            for (const rel of conceptObj.relationships || []) {
+                const targetConcept = rel.roles?.[0]?.concept || conceptObj.concept;
+                if (!entityNames.has(targetConcept)) continue;
+                sampleEdges.push({
+                    id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
+                    source: conceptObj.concept,
+                    target: targetConcept,
+                    type: 'ontologyEdge',
+                    label: rel.name,
+                    animated: false,
+                    data: {
+                        isExpandedView: false,
+                        verbalizes: rel.verbalizes,
+                        multiplicity: rel.multiplicity,
+                    },
+                    markerEnd: {
+                        type: MarkerType.ArrowClosed,
+                        color: isDark ? '#94a3b8' : '#8da4be',
+                        width: 14,
+                        height: 14,
+                    },
+                    style: {
+                        stroke: isDark ? '#94a3b8' : '#8da4be',
+                        strokeWidth: 1.6,
+                    },
+                });
+            }
+        }
+        setEdges(sampleEdges);
+
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(SAMPLE_OSSIE_ONTOLOGY));
             localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(SAMPLE_CONCEPT_POSITIONS));
@@ -474,12 +525,22 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 rfInstanceRef.current.fitView({ padding: 0.2, duration: 600 });
             }
         }, 100);
-    }, []);
+    }, [
+        handleEditConcept,
+        handleDeleteConcept,
+        handleOpenAddRelationship,
+        handleDeleteRelationship,
+        isDark,
+        setNodes,
+        setEdges,
+    ]);
 
     // Clear Model
     const handleClear = useCallback(() => {
         setOntologyModel(createEmptyOssieOntology('enterprise_ontology'));
-    }, []);
+        setNodes([]);
+        setEdges([]);
+    }, [setNodes, setEdges]);
 
     const existingConceptNames = useMemo(() => {
         return (ontologyModel.ontology || []).map((c) => c.concept);
@@ -677,56 +738,64 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                         </Box>
                     </Panel>
 
-                    {/* Empty Canvas Placeholder */}
-                    {nodes.length === 0 && (
-                        <Box
-                            sx={{
-                                position: 'absolute',
-                                top: '50%',
-                                left: '50%',
-                                transform: 'translate(-50%, -50%)',
-                                textAlign: 'center',
-                                p: 4,
-                                maxWidth: 440,
-                                borderRadius: 3,
-                                bgcolor: isDark ? 'rgba(26, 26, 26, 0.85)' : 'rgba(255, 255, 255, 0.85)',
-                                backdropFilter: 'blur(10px)',
-                                border: '1px dashed',
-                                borderColor: isDark ? '#333333' : '#cbd5e1',
-                                boxShadow: 'var(--m3-elevation-1, 0 2px 8px rgba(0,0,0,0.06))',
-                            }}
-                        >
-                            <SchemaIcon sx={{ fontSize: 48, color: '#3b82f6', mb: 1, opacity: 0.85 }} />
-                            <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>
-                                Build Your Semantic Ontology
-                            </Typography>
-                            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
-                                Visually model entity and value type concepts, relationships, and multiplicity. Everything is automatically formatted and validated according to the Apache Ossie ontology specification.
-                            </Typography>
-                            <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center' }}>
-                                <Button
-                                    variant="contained"
-                                    startIcon={<AddIcon />}
-                                    onClick={() => {
-                                        setEditingConcept(null);
-                                        setConceptDialogOpen(true);
-                                    }}
-                                    sx={{ bgcolor: '#3b82f6', textTransform: 'none', fontWeight: 600 }}
-                                >
-                                    Add First Concept
-                                </Button>
-                                <Button
-                                    variant="outlined"
-                                    startIcon={<AutoAwesomeIcon sx={{ color: '#8b5cf6' }} />}
-                                    onClick={handleLoadSample}
-                                    sx={{ textTransform: 'none' }}
-                                >
-                                    Load Sample
-                                </Button>
-                            </Box>
-                        </Box>
-                    )}
                 </ReactFlow>
+
+                {/* Empty Canvas Placeholder (rendered outside ReactFlow so ReactFlow's pan/zoom pane never blocks button clicks) */}
+                {entityConcepts.length === 0 && (
+                    <Box
+                        onMouseDown={(e) => e.stopPropagation()}
+                        sx={{
+                            position: 'absolute',
+                            top: '50%',
+                            left: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            textAlign: 'center',
+                            p: 4,
+                            maxWidth: 440,
+                            borderRadius: 3,
+                            bgcolor: isDark ? 'rgba(26, 26, 26, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+                            backdropFilter: 'blur(10px)',
+                            border: '1px dashed',
+                            borderColor: isDark ? '#333333' : '#cbd5e1',
+                            boxShadow: 'var(--m3-elevation-2, 0 4px 16px rgba(0,0,0,0.12))',
+                            zIndex: 20,
+                            pointerEvents: 'auto',
+                        }}
+                    >
+                        <SchemaIcon sx={{ fontSize: 48, color: '#3b82f6', mb: 1, opacity: 0.85 }} />
+                        <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>
+                            Build Your Semantic Ontology
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
+                            Visually model entity and value type concepts, relationships, and multiplicity. Everything is automatically formatted and validated according to the Apache Ossie ontology specification.
+                        </Typography>
+                        <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center' }}>
+                            <Button
+                                variant="contained"
+                                startIcon={<AddIcon />}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingConcept(null);
+                                    setConceptDialogOpen(true);
+                                }}
+                                sx={{ bgcolor: '#3b82f6', textTransform: 'none', fontWeight: 600 }}
+                            >
+                                Add First Concept
+                            </Button>
+                            <Button
+                                variant="outlined"
+                                startIcon={<AutoAwesomeIcon sx={{ color: '#8b5cf6' }} />}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleLoadSample();
+                                }}
+                                sx={{ textTransform: 'none' }}
+                            >
+                                Load Sample
+                            </Button>
+                        </Box>
+                    </Box>
+                )}
             </Box>
 
             {/* Ossie Spec YAML Side Panel */}
