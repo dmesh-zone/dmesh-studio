@@ -39,6 +39,13 @@ import {
     Tooltip,
     Chip,
     IconButton,
+    Menu,
+    MenuItem,
+    ListItemIcon,
+    ListItemText,
+    Divider,
+    Snackbar,
+    Alert,
 } from '@mui/material';
 import {
     Add as AddIcon,
@@ -49,6 +56,11 @@ import {
     OpenInNew as OpenInNewIcon,
     UnfoldMore as UnfoldMoreIcon,
     UnfoldLess as UnfoldLessIcon,
+    KeyboardArrowDown as KeyboardArrowDownIcon,
+    SaveAs as SaveAsIcon,
+    AddBox as AddBoxIcon,
+    Check as CheckIcon,
+    DeleteOutlineOutlined as DeleteOutlineOutlinedIcon,
 } from '@mui/icons-material';
 
 import { useThemeContext } from '../../../ThemeContext';
@@ -57,6 +69,14 @@ import ConceptDialog from './ConceptDialog';
 import { RelationshipDialog } from './RelationshipDialog';
 import { OssieSidePanel } from './OssieSidePanel';
 import OntologyEdge from './OntologyEdge';
+import { ModelSaveDialog } from './ModelSaveDialog';
+import {
+    getSavedModelNames,
+    getActiveModelName,
+    loadSemanticModel,
+    saveSemanticModel,
+    deleteSemanticModel,
+} from './storage';
 import {
     OssieOntology,
     OssieConcept,
@@ -64,7 +84,6 @@ import {
     createEmptyOssieOntology,
     SAMPLE_OSSIE_ONTOLOGY,
     SAMPLE_CONCEPT_POSITIONS,
-    sanitizeOssieOntology,
 } from './types';
 
 interface SemanticsProps {
@@ -79,54 +98,29 @@ const edgeTypes = {
     ontologyEdge: OntologyEdge,
 };
 
-const STORAGE_KEY = 'dmesh-semantics-ossie-ontology';
-const POSITIONS_STORAGE_KEY = 'dmesh-semantics-concept-positions';
-
 const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const { mode } = useThemeContext();
     const isDark = mode === 'dark';
 
     const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
 
-    // Initial Ontology Model State conforming to Apache Ossie ontology.json
-    const [ontologyModel, setOntologyModel] = useState<OssieOntology>(() => {
-        try {
-            const saved = localStorage.getItem(STORAGE_KEY);
-            if (saved) {
-                const parsed = JSON.parse(saved);
-                if (parsed && Array.isArray(parsed.ontology)) {
-                    const hasOldConcepts = parsed.ontology.some(
-                        (c: { concept?: string }) =>
-                            c.concept === 'B2C Customer' ||
-                            c.concept === 'Article' ||
-                            c.concept === 'Shipping Address'
-                    );
-                    if (!hasOldConcepts) {
-                        return sanitizeOssieOntology(parsed);
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('Could not load saved Ossie ontology from storage', e);
-        }
-        return SAMPLE_OSSIE_ONTOLOGY;
-    });
+    // Active model name and saved models list from localStorage
+    const [currentModelName, setCurrentModelName] = useState<string>(() => getActiveModelName());
+    const [savedModelNames, setSavedModelNames] = useState<string[]>(() => getSavedModelNames());
 
-    // Node Positions State (kept separate so saved ontology conforms strictly to ontology.json schema)
-    const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>(() => {
-        try {
-            const saved = localStorage.getItem(POSITIONS_STORAGE_KEY);
-            if (saved) {
-                const parsed = JSON.parse(saved);
-                if (parsed && parsed.Category && parsed.LineItem) {
-                    return parsed;
-                }
-            }
-        } catch (e) {
-            console.warn('Could not load saved concept positions from storage', e);
-        }
-        return SAMPLE_CONCEPT_POSITIONS;
-    });
+    // Load initial model and canvas node positions for active model
+    const initialDataRef = useRef<{
+        model: OssieOntology;
+        positions: Record<string, { x: number; y: number }>;
+    } | null>(null);
+    if (!initialDataRef.current) {
+        initialDataRef.current = loadSemanticModel(getActiveModelName());
+    }
+
+    const [ontologyModel, setOntologyModel] = useState<OssieOntology>(() => initialDataRef.current!.model);
+    const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>(
+        () => initialDataRef.current!.positions
+    );
 
     const [sidePanelOpen, setSidePanelOpen] = useState(false);
     const [isExpandedView, setIsExpandedView] = useState(false);
@@ -137,24 +131,21 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const [activeConceptForRel, setActiveConceptForRel] = useState<string | null>(null);
     const [editingRelationship, setEditingRelationship] = useState<OssieRelationship | null>(null);
 
-    // Persist model changes to localStorage strictly sanitized to ossie ontology schema
-    useEffect(() => {
-        try {
-            const sanitized = sanitizeOssieOntology(ontologyModel);
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
-        } catch (e) {
-            console.warn('Could not persist Ossie ontology to storage', e);
-        }
-    }, [ontologyModel]);
+    // UI state for model dropdown menu, save dialog, and snackbar notifications
+    const [modelMenuAnchor, setModelMenuAnchor] = useState<null | HTMLElement>(null);
+    const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+    const [isNewModelDialog, setIsNewModelDialog] = useState(false);
+    const [snackbarMsg, setSnackbarMsg] = useState<string | null>(null);
 
-    // Persist position changes to localStorage
+    // Persist model and positions to localStorage under the active model name
+    const isInitialMount = useRef(true);
     useEffect(() => {
-        try {
-            localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(nodePositions));
-        } catch (e) {
-            console.warn('Could not persist concept positions to storage', e);
+        if (isInitialMount.current) {
+            isInitialMount.current = false;
+            return;
         }
-    }, [nodePositions]);
+        saveSemanticModel(currentModelName, ontologyModel, nodePositions);
+    }, [currentModelName, ontologyModel, nodePositions]);
 
     // Entity concepts are rendered as canvas nodes
     const entityConcepts = useMemo(() => {
@@ -458,89 +449,171 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         });
     }, []);
 
-    // Load Sample Model
+    // Apply a loaded or new model directly to state, React Flow nodes and edges
+    const applyModel = useCallback(
+        (targetName: string, targetModel: OssieOntology, targetPositions: Record<string, { x: number; y: number }>) => {
+            setCurrentModelName(targetName);
+            setOntologyModel(targetModel);
+            setNodePositions(targetPositions);
+
+            const entities = (targetModel.ontology || []).filter((c) => c.type !== 'ValueType');
+            const entityNames = new Set(entities.map((c) => c.concept));
+            const initialNodes: Node[] = entities.map((conceptObj, idx) => {
+                const col = idx % 3;
+                const row = Math.floor(idx / 3);
+                const defaultX = targetPositions[conceptObj.concept]?.x ?? (80 + col * 340);
+                const defaultY = targetPositions[conceptObj.concept]?.y ?? (100 + row * 260);
+
+                return {
+                    id: conceptObj.concept,
+                    type: 'conceptNode',
+                    position: { x: defaultX, y: defaultY },
+                    data: {
+                        conceptObj,
+                        isExpandedView,
+                        entityNames,
+                        onEditConcept: handleEditConcept,
+                        onDeleteConcept: handleDeleteConcept,
+                        onAddRelationship: handleOpenAddRelationship,
+                        onDeleteRelationship: handleDeleteRelationship,
+                    },
+                };
+            });
+            setNodes(initialNodes);
+
+            const targetEdges: Edge[] = [];
+            for (const conceptObj of entities) {
+                for (const rel of conceptObj.relationships || []) {
+                    const targetConcept = rel.roles?.[0]?.concept || conceptObj.concept;
+                    if (!entityNames.has(targetConcept)) continue;
+                    targetEdges.push({
+                        id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
+                        source: conceptObj.concept,
+                        target: targetConcept,
+                        type: 'ontologyEdge',
+                        label: rel.name,
+                        animated: false,
+                        data: {
+                            isExpandedView,
+                            verbalizes: rel.verbalizes,
+                            multiplicity: rel.multiplicity,
+                        },
+                        markerEnd: {
+                            type: MarkerType.ArrowClosed,
+                            color: isDark ? '#94a3b8' : '#8da4be',
+                            width: 14,
+                            height: 14,
+                        },
+                        style: {
+                            stroke: isDark ? '#94a3b8' : '#8da4be',
+                            strokeWidth: 1.6,
+                        },
+                    });
+                }
+            }
+            setEdges(targetEdges);
+
+            setTimeout(() => {
+                if (rfInstanceRef.current) {
+                    rfInstanceRef.current.fitView({ padding: 0.2, duration: 600 });
+                }
+            }, 100);
+        },
+        [
+            isExpandedView,
+            handleEditConcept,
+            handleDeleteConcept,
+            handleOpenAddRelationship,
+            handleDeleteRelationship,
+            isDark,
+            setNodes,
+            setEdges,
+        ]
+    );
+
+    // Switch to another saved model
+    const handleSwitchModel = useCallback(
+        (targetName: string) => {
+            setModelMenuAnchor(null);
+            if (targetName === currentModelName) return;
+            const { model: loadedModel, positions: loadedPositions } = loadSemanticModel(targetName);
+            applyModel(targetName, loadedModel, loadedPositions);
+            setSnackbarMsg(`Switched to "${targetName}"`);
+        },
+        [currentModelName, applyModel]
+    );
+
+    // Save current model under a new name ("Save As...")
+    const handleSaveModelAs = useCallback(
+        (newName: string, description?: string) => {
+            const updatedModel: OssieOntology = {
+                ...ontologyModel,
+                name: newName,
+                ...(description ? { description } : {}),
+            };
+            saveSemanticModel(newName, updatedModel, nodePositions);
+            setSavedModelNames(getSavedModelNames());
+            setCurrentModelName(newName);
+            setOntologyModel(updatedModel);
+            setSnackbarMsg(`Model saved as "${newName}"`);
+        },
+        [ontologyModel, nodePositions]
+    );
+
+    // Create a new empty model
+    const handleCreateNewModel = useCallback(
+        (newName: string, description?: string) => {
+            const emptyModel = createEmptyOssieOntology(newName);
+            if (description) {
+                emptyModel.description = description;
+            }
+            const emptyPositions = {};
+            saveSemanticModel(newName, emptyModel, emptyPositions);
+            setSavedModelNames(getSavedModelNames());
+            applyModel(newName, emptyModel, emptyPositions);
+            setSnackbarMsg(`Created new model "${newName}"`);
+        },
+        [applyModel]
+    );
+
+    // Delete a model
+    const handleDeleteModel = useCallback(
+        (modelNameToDelete: string, e: React.MouseEvent) => {
+            e.stopPropagation();
+            const updatedNames = deleteSemanticModel(modelNameToDelete);
+            setSavedModelNames(updatedNames);
+
+            if (modelNameToDelete === currentModelName) {
+                const nextModelName = updatedNames[0] || 'EcommerceOntology';
+                const { model: loadedModel, positions: loadedPositions } = loadSemanticModel(nextModelName);
+                applyModel(nextModelName, loadedModel, loadedPositions);
+                setSnackbarMsg(`Deleted "${modelNameToDelete}". Switched to "${nextModelName}"`);
+            } else {
+                setSnackbarMsg(`Deleted model "${modelNameToDelete}"`);
+            }
+        },
+        [currentModelName, applyModel]
+    );
+
+    // Load / Reset Sample Model
     const handleLoadSample = useCallback(() => {
         setIsExpandedView(false);
-        setOntologyModel(SAMPLE_OSSIE_ONTOLOGY);
-        setNodePositions(SAMPLE_CONCEPT_POSITIONS);
-
-        const sampleEntities = SAMPLE_OSSIE_ONTOLOGY.ontology.filter((c) => c.type !== 'ValueType');
-        const entityNames = new Set(sampleEntities.map((c) => c.concept));
-        const initialNodes: Node[] = sampleEntities.map((conceptObj) => ({
-            id: conceptObj.concept,
-            type: 'conceptNode',
-            position: SAMPLE_CONCEPT_POSITIONS[conceptObj.concept] || { x: 100, y: 100 },
-            data: {
-                conceptObj,
-                isExpandedView: false,
-                entityNames,
-                onEditConcept: handleEditConcept,
-                onDeleteConcept: handleDeleteConcept,
-                onAddRelationship: handleOpenAddRelationship,
-                onDeleteRelationship: handleDeleteRelationship,
-            },
-        }));
-        setNodes(initialNodes);
-
-        const sampleEdges: Edge[] = [];
-        for (const conceptObj of sampleEntities) {
-            for (const rel of conceptObj.relationships || []) {
-                const targetConcept = rel.roles?.[0]?.concept || conceptObj.concept;
-                if (!entityNames.has(targetConcept)) continue;
-                sampleEdges.push({
-                    id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
-                    source: conceptObj.concept,
-                    target: targetConcept,
-                    type: 'ontologyEdge',
-                    label: rel.name,
-                    animated: false,
-                    data: {
-                        isExpandedView: false,
-                        verbalizes: rel.verbalizes,
-                        multiplicity: rel.multiplicity,
-                    },
-                    markerEnd: {
-                        type: MarkerType.ArrowClosed,
-                        color: isDark ? '#94a3b8' : '#8da4be',
-                        width: 14,
-                        height: 14,
-                    },
-                    style: {
-                        stroke: isDark ? '#94a3b8' : '#8da4be',
-                        strokeWidth: 1.6,
-                    },
-                });
-            }
-        }
-        setEdges(sampleEdges);
-
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(SAMPLE_OSSIE_ONTOLOGY));
-            localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(SAMPLE_CONCEPT_POSITIONS));
-        } catch {
-            // ignore
-        }
-        setTimeout(() => {
-            if (rfInstanceRef.current) {
-                rfInstanceRef.current.fitView({ padding: 0.2, duration: 600 });
-            }
-        }, 100);
-    }, [
-        handleEditConcept,
-        handleDeleteConcept,
-        handleOpenAddRelationship,
-        handleDeleteRelationship,
-        isDark,
-        setNodes,
-        setEdges,
-    ]);
+        const sampleModel = SAMPLE_OSSIE_ONTOLOGY;
+        const samplePositions = SAMPLE_CONCEPT_POSITIONS;
+        saveSemanticModel('EcommerceOntology', sampleModel, samplePositions);
+        setSavedModelNames(getSavedModelNames());
+        applyModel('EcommerceOntology', sampleModel, samplePositions);
+        setSnackbarMsg('Loaded sample E-Commerce ontology');
+    }, [applyModel]);
 
     // Clear Model
     const handleClear = useCallback(() => {
-        setOntologyModel(createEmptyOssieOntology('enterprise_ontology'));
+        const empty = createEmptyOssieOntology(currentModelName);
+        setOntologyModel(empty);
         setNodes([]);
         setEdges([]);
-    }, [setNodes, setEdges]);
+        setSnackbarMsg(`Cleared all concepts from "${currentModelName}"`);
+    }, [currentModelName, setNodes, setEdges]);
 
     const existingConceptNames = useMemo(() => {
         return (ontologyModel.ontology || []).map((c) => c.concept);
@@ -600,28 +673,181 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 boxShadow: 'var(--m3-elevation-2, 0 4px 12px rgba(0,0,0,0.1))',
                             }}
                         >
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <SchemaIcon sx={{ color: '#3b82f6', fontSize: 22 }} />
-                                <Box>
+                            {/* Model Selector Dropdown */}
+                            <Button
+                                size="small"
+                                onClick={(e) => setModelMenuAnchor(e.currentTarget)}
+                                endIcon={<KeyboardArrowDownIcon sx={{ fontSize: '18px !important', ml: -0.5 }} />}
+                                sx={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 1,
+                                    py: 0.4,
+                                    px: 1.2,
+                                    borderRadius: 1.5,
+                                    textTransform: 'none',
+                                    textAlign: 'left',
+                                    color: isDark ? '#ffffff' : '#0f172a',
+                                    border: '1px solid',
+                                    borderColor: Boolean(modelMenuAnchor)
+                                        ? '#3b82f6'
+                                        : isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0',
+                                    bgcolor: Boolean(modelMenuAnchor)
+                                        ? (isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.08)')
+                                        : (isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)'),
+                                    '&:hover': {
+                                        bgcolor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.04)',
+                                        borderColor: '#3b82f6',
+                                    },
+                                }}
+                            >
+                                <SchemaIcon sx={{ color: '#3b82f6', fontSize: 20 }} />
+                                <Box sx={{ display: 'flex', flexDirection: 'column' }}>
                                     <Typography
                                         variant="subtitle2"
                                         sx={{
                                             fontWeight: 700,
                                             fontSize: '0.85rem',
-                                            color: isDark ? '#ffffff' : '#0f172a',
                                             lineHeight: 1.2,
                                         }}
                                     >
-                                        {ontologyModel.name}
+                                        {currentModelName}
                                     </Typography>
                                     <Typography
                                         variant="caption"
-                                        sx={{ color: 'text.secondary', fontSize: '0.68rem' }}
+                                        sx={{ color: 'text.secondary', fontSize: '0.68rem', lineHeight: 1 }}
                                     >
                                         {entityConcepts.length} concepts • {totalEntityRelationships} relationships
                                     </Typography>
                                 </Box>
-                            </Box>
+                            </Button>
+
+                            {/* Saved Models Dropdown Menu */}
+                            <Menu
+                                anchorEl={modelMenuAnchor}
+                                open={Boolean(modelMenuAnchor)}
+                                onClose={() => setModelMenuAnchor(null)}
+                                slotProps={{
+                                    paper: {
+                                        sx: {
+                                            minWidth: 260,
+                                            borderRadius: 2,
+                                            border: '1px solid',
+                                            borderColor: isDark ? '#333333' : '#e2e8f0',
+                                            bgcolor: isDark ? '#1e1e1e' : '#ffffff',
+                                            boxShadow: 'var(--m3-elevation-3, 0 8px 24px rgba(0,0,0,0.15))',
+                                            py: 0.5,
+                                        },
+                                    },
+                                }}
+                            >
+                                <Box sx={{ px: 2, py: 1 }}>
+                                    <Typography
+                                        variant="caption"
+                                        sx={{
+                                            color: 'text.secondary',
+                                            fontWeight: 700,
+                                            textTransform: 'uppercase',
+                                            letterSpacing: 0.5,
+                                        }}
+                                    >
+                                        Saved Models ({savedModelNames.length})
+                                    </Typography>
+                                </Box>
+
+                                {savedModelNames.map((name) => {
+                                    const isSelected = name === currentModelName;
+                                    return (
+                                        <MenuItem
+                                            key={name}
+                                            onClick={() => handleSwitchModel(name)}
+                                            selected={isSelected}
+                                            sx={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: 1,
+                                                py: 0.8,
+                                                px: 2,
+                                            }}
+                                        >
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, overflow: 'hidden' }}>
+                                                {isSelected ? (
+                                                    <CheckIcon sx={{ fontSize: 16, color: '#3b82f6' }} />
+                                                ) : (
+                                                    <Box sx={{ width: 16 }} />
+                                                )}
+                                                <Typography
+                                                    variant="body2"
+                                                    noWrap
+                                                    sx={{
+                                                        fontWeight: isSelected ? 700 : 500,
+                                                        color: isSelected ? '#3b82f6' : (isDark ? '#e2e8f0' : '#1e293b'),
+                                                    }}
+                                                >
+                                                    {name}
+                                                </Typography>
+                                            </Box>
+                                            {savedModelNames.length > 1 && (
+                                                <IconButton
+                                                    size="small"
+                                                    onClick={(e) => handleDeleteModel(name, e)}
+                                                    title={`Delete "${name}"`}
+                                                    sx={{
+                                                        p: 0.4,
+                                                        color: 'text.secondary',
+                                                        '&:hover': { color: '#ef4444' },
+                                                    }}
+                                                >
+                                                    <DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />
+                                                </IconButton>
+                                            )}
+                                        </MenuItem>
+                                    );
+                                })}
+
+                                <Divider sx={{ my: 1 }} />
+
+                                <MenuItem
+                                    onClick={() => {
+                                        setModelMenuAnchor(null);
+                                        setIsNewModelDialog(false);
+                                        setSaveDialogOpen(true);
+                                    }}
+                                    sx={{ gap: 1.5, py: 0.8, px: 2 }}
+                                >
+                                    <ListItemIcon sx={{ minWidth: 'auto', color: '#3b82f6' }}>
+                                        <SaveAsIcon sx={{ fontSize: 18 }} />
+                                    </ListItemIcon>
+                                    <ListItemText
+                                        primary={
+                                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                                                Save Model As...
+                                            </Typography>
+                                        }
+                                    />
+                                </MenuItem>
+
+                                <MenuItem
+                                    onClick={() => {
+                                        setModelMenuAnchor(null);
+                                        setIsNewModelDialog(true);
+                                        setSaveDialogOpen(true);
+                                    }}
+                                    sx={{ gap: 1.5, py: 0.8, px: 2 }}
+                                >
+                                    <ListItemIcon sx={{ minWidth: 'auto', color: '#10b981' }}>
+                                        <AddBoxIcon sx={{ fontSize: 18 }} />
+                                    </ListItemIcon>
+                                    <ListItemText
+                                        primary={
+                                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                                                New Model...
+                                            </Typography>
+                                        }
+                                    />
+                                </MenuItem>
+                            </Menu>
 
                             <Tooltip title="View Apache Ossie ontology specification">
                                 <Chip
@@ -682,6 +908,50 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                     }}
                                 >
                                     {isExpandedView ? 'Contract' : 'Expand'}
+                                </Button>
+                            </Tooltip>
+
+                            {/* Save Model As Button */}
+                            <Tooltip title="Save current model under a new name">
+                                <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<SaveAsIcon sx={{ color: '#3b82f6' }} />}
+                                    onClick={() => {
+                                        setIsNewModelDialog(false);
+                                        setSaveDialogOpen(true);
+                                    }}
+                                    sx={{
+                                        textTransform: 'none',
+                                        fontSize: '0.78rem',
+                                        borderColor: isDark ? '#444444' : '#cbd5e1',
+                                        color: isDark ? '#ffffff' : '#334155',
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    Save As
+                                </Button>
+                            </Tooltip>
+
+                            {/* New Model Button */}
+                            <Tooltip title="Create a new empty semantic model">
+                                <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<AddBoxIcon sx={{ color: '#10b981' }} />}
+                                    onClick={() => {
+                                        setIsNewModelDialog(true);
+                                        setSaveDialogOpen(true);
+                                    }}
+                                    sx={{
+                                        textTransform: 'none',
+                                        fontSize: '0.78rem',
+                                        borderColor: isDark ? '#444444' : '#cbd5e1',
+                                        color: isDark ? '#ffffff' : '#334155',
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    New Model
                                 </Button>
                             </Tooltip>
 
@@ -830,6 +1100,38 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 }}
                 onSave={handleSaveRelationship}
             />
+
+            {/* Model Save / New Dialog */}
+            <ModelSaveDialog
+                open={saveDialogOpen}
+                isNew={isNewModelDialog}
+                initialName={isNewModelDialog ? 'NewOntology' : currentModelName}
+                existingNames={savedModelNames}
+                onClose={() => setSaveDialogOpen(false)}
+                onSave={(name, desc) => {
+                    if (isNewModelDialog) {
+                        handleCreateNewModel(name, desc);
+                    } else {
+                        handleSaveModelAs(name, desc);
+                    }
+                }}
+            />
+
+            {/* Notification Snackbar */}
+            <Snackbar
+                open={Boolean(snackbarMsg)}
+                autoHideDuration={3000}
+                onClose={() => setSnackbarMsg(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+            >
+                <Alert
+                    onClose={() => setSnackbarMsg(null)}
+                    severity="success"
+                    sx={{ width: '100%', boxShadow: 3 }}
+                >
+                    {snackbarMsg}
+                </Alert>
+            </Snackbar>
         </Box>
     );
 });
