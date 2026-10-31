@@ -150,11 +150,12 @@ export const OntologyEdge = memo(({
         const nodeX = sourceNode?.internals?.positionAbsolute?.x ?? sourceX;
         const nodeY = sourceNode?.internals?.positionAbsolute?.y ?? sourceY;
 
-        // Loop curving above the top border of the node shape
+        // Loop curving above the top border of the node shape with a gap
+        const gap = 5;
         const startX = nodeX + nodeW * 0.72;
-        const startY = nodeY;
+        const startY = nodeY - gap;
         const endX = nodeX + nodeW * 0.38;
-        const endY = nodeY;
+        const endY = nodeY - gap;
         const loopH = 26;
 
         edgePath = `M ${startX} ${startY} C ${startX + 14} ${startY - loopH}, ${endX - 14} ${startY - loopH}, ${endX} ${endY}`;
@@ -164,10 +165,30 @@ export const OntologyEdge = memo(({
         if (sourceNode && targetNode) {
             const sPt = getNodeIntersection(sourceNode, targetNode, isExpandedView);
             const tPt = getNodeIntersection(targetNode, sourceNode, isExpandedView);
-            sx = sPt.x;
-            sy = sPt.y;
-            tx = tPt.x;
-            ty = tPt.y;
+
+            // Vector between intersection points
+            const dx = tPt.x - sPt.x;
+            const dy = tPt.y - sPt.y;
+            const dist = Math.hypot(dx, dy);
+
+            // Offsets away from source and destination node boundaries
+            // so arrow line and arrow head do not touch the node shapes
+            const sourceOffset = 5; // px away from source node
+            const targetOffset = 6; // px away from destination node
+
+            if (dist > sourceOffset + targetOffset + 4) {
+                const ux = dx / dist;
+                const uy = dy / dist;
+                sx = sPt.x + ux * sourceOffset;
+                sy = sPt.y + uy * sourceOffset;
+                tx = tPt.x - ux * targetOffset;
+                ty = tPt.y - uy * targetOffset;
+            } else {
+                sx = sPt.x;
+                sy = sPt.y;
+                tx = tPt.x;
+                ty = tPt.y;
+            }
         }
 
         const [straightPath, lx, ly] = getStraightPath({
