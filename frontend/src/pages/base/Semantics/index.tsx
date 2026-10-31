@@ -95,7 +95,15 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             if (saved) {
                 const parsed = JSON.parse(saved);
                 if (parsed && Array.isArray(parsed.ontology)) {
-                    return sanitizeOssieOntology(parsed);
+                    const hasOldConcepts = parsed.ontology.some(
+                        (c: { concept?: string }) =>
+                            c.concept === 'B2C Customer' ||
+                            c.concept === 'Article' ||
+                            c.concept === 'Shipping Address'
+                    );
+                    if (!hasOldConcepts) {
+                        return sanitizeOssieOntology(parsed);
+                    }
                 }
             }
         } catch (e) {
@@ -109,7 +117,10 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         try {
             const saved = localStorage.getItem(POSITIONS_STORAGE_KEY);
             if (saved) {
-                return JSON.parse(saved);
+                const parsed = JSON.parse(saved);
+                if (parsed && parsed.Category && parsed.LineItem) {
+                    return parsed;
+                }
             }
         } catch (e) {
             console.warn('Could not load saved concept positions from storage', e);
@@ -145,13 +156,28 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         }
     }, [nodePositions]);
 
-    // Total relationships count
-    const totalRelationships = useMemo(() => {
-        return (ontologyModel.ontology || []).reduce(
-            (acc, c) => acc + (c.relationships?.length || 0),
-            0
-        );
+    // Entity concepts are rendered as canvas nodes
+    const entityConcepts = useMemo(() => {
+        return (ontologyModel.ontology || []).filter((c) => c.type !== 'ValueType');
     }, [ontologyModel.ontology]);
+
+    const entityNamesSet = useMemo(() => {
+        return new Set(entityConcepts.map((c) => c.concept));
+    }, [entityConcepts]);
+
+    // Total inter-entity relationships count
+    const totalEntityRelationships = useMemo(() => {
+        let count = 0;
+        for (const c of entityConcepts) {
+            for (const r of c.relationships || []) {
+                const target = r.roles?.[0]?.concept || c.concept;
+                if (entityNamesSet.has(target)) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }, [entityConcepts, entityNamesSet]);
 
     // Concept Node Handlers
     const handleEditConcept = useCallback((concept: OssieConcept) => {
@@ -287,7 +313,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setNodes((currentNodes) => {
             const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
 
-            return ontologyModel.ontology.map((conceptObj, idx) => {
+            return entityConcepts.map((conceptObj, idx) => {
                 const existing = nodeMap.get(conceptObj.concept);
                 const col = idx % 3;
                 const row = Math.floor(idx / 3);
@@ -297,6 +323,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 const nodeData: ConceptNodeData = {
                     conceptObj,
                     isExpandedView,
+                    entityNames: entityNamesSet,
                     onEditConcept: handleEditConcept,
                     onDeleteConcept: handleDeleteConcept,
                     onAddRelationship: handleOpenAddRelationship,
@@ -312,7 +339,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             });
         });
     }, [
-        ontologyModel.ontology,
+        entityConcepts,
+        entityNamesSet,
         isExpandedView,
         handleEditConcept,
         handleDeleteConcept,
@@ -325,12 +353,13 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     useEffect(() => {
         const newEdges: Edge[] = [];
 
-        for (const conceptObj of ontologyModel.ontology) {
+        for (const conceptObj of entityConcepts) {
             const relationships = conceptObj.relationships || [];
             for (const rel of relationships) {
                 const targetConcept = rel.roles?.[0]?.concept || conceptObj.concept;
-                const sourceCard = rel.multiplicity === 'ManyToOne' ? 'N' : (rel.multiplicity === 'OneToOne' ? '1' : undefined);
-                const targetCard = rel.multiplicity ? '1' : undefined;
+                if (!entityNamesSet.has(targetConcept)) {
+                    continue;
+                }
 
                 newEdges.push({
                     id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
@@ -340,8 +369,6 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     label: rel.name,
                     animated: false,
                     data: {
-                        sourceCardinality: sourceCard,
-                        targetCardinality: targetCard,
                         isExpandedView,
                         verbalizes: rel.verbalizes,
                         multiplicity: rel.multiplicity,
@@ -361,7 +388,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         }
 
         setEdges(newEdges);
-    }, [ontologyModel.ontology, isExpandedView, isDark, setEdges]);
+    }, [entityConcepts, entityNamesSet, isExpandedView, isDark, setEdges]);
 
     // Handle user drawing a connection between two concepts
     const onConnect = useCallback(
@@ -437,6 +464,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setOntologyModel(SAMPLE_OSSIE_ONTOLOGY);
         setNodePositions(SAMPLE_CONCEPT_POSITIONS);
         try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(SAMPLE_OSSIE_ONTOLOGY));
             localStorage.setItem(POSITIONS_STORAGE_KEY, JSON.stringify(SAMPLE_CONCEPT_POSITIONS));
         } catch {
             // ignore
@@ -529,7 +557,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                         variant="caption"
                                         sx={{ color: 'text.secondary', fontSize: '0.68rem' }}
                                     >
-                                        {ontologyModel.ontology.length} concepts • {totalRelationships} relationships
+                                        {entityConcepts.length} concepts • {totalEntityRelationships} relationships
                                     </Typography>
                                 </Box>
                             </Box>
@@ -578,7 +606,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             </Button>
 
                             {/* Expand / Contract View Toggle */}
-                            <Tooltip title={isExpandedView ? 'Contract view to show only concept names and relationships' : 'Expand view to show types, attributes, and relationships'}>
+                            <Tooltip title={isExpandedView ? 'Contract view to show only concept names and relationships' : 'Expand view to show properties, types, and identifiers'}>
                                 <Button
                                     size="small"
                                     variant="outlined"
@@ -615,7 +643,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             </Tooltip>
 
                             {/* Clear Canvas */}
-                            {ontologyModel.ontology.length > 0 && (
+                            {entityConcepts.length > 0 && (
                                 <Tooltip title="Clear all concepts and relationships">
                                     <IconButton
                                         size="small"

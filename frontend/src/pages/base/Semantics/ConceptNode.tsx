@@ -16,12 +16,11 @@
 
 import React, { memo, useState, useRef, useCallback, useEffect } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
-import { Box, Typography, IconButton, Tooltip, Chip } from '@mui/material';
+import { Box, Typography, IconButton, Tooltip } from '@mui/material';
 import {
     Edit as EditIcon,
     DeleteOutlineOutlined as DeleteOutlineIcon,
     AddCircleOutlineOutlined as AddCircleOutlineIcon,
-    AltRoute as AltRouteIcon,
     Close as CloseIcon,
 } from '@mui/icons-material';
 import { OssieConcept, OssieRelationship } from './types';
@@ -65,10 +64,32 @@ export const IsometricCubeIcon = memo(({ size = 20 }: { size?: number }) => (
 
 IsometricCubeIcon.displayName = 'IsometricCubeIcon';
 
+export const KeyIcon = memo(({ size = 12 }: { size?: number }) => (
+    <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#94a3b8"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ flexShrink: 0, display: 'inline-block' }}
+    >
+        <circle cx="7.5" cy="15.5" r="5.5" />
+        <path d="M11.5 11.5L22 1" />
+        <path d="M19 4l2 2" />
+        <path d="M16 7l2 2" />
+    </svg>
+));
+
+KeyIcon.displayName = 'KeyIcon';
+
 export interface ConceptNodeData {
     [key: string]: unknown;
     conceptObj: OssieConcept;
     isExpandedView?: boolean;
+    entityNames?: Set<string>;
     onEditConcept: (concept: OssieConcept) => void;
     onDeleteConcept: (conceptName: string) => void;
     onAddRelationship: (conceptName: string) => void;
@@ -79,6 +100,7 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
     const {
         conceptObj,
         isExpandedView,
+        entityNames,
         onEditConcept,
         onDeleteConcept,
         onAddRelationship,
@@ -88,7 +110,6 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
     const isDark = mode === 'dark';
 
     const [isHovered, setIsHovered] = useState(false);
-    const [showAllRels, setShowAllRels] = useState(false);
     const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
     const handleMouseEnter = useCallback(() => {
@@ -117,12 +138,21 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
         };
     }, []);
 
-    const relationships = conceptObj.relationships || [];
-    const maxRelsToShow = 6;
-    const hasMoreRels = relationships.length > maxRelsToShow;
-    const displayedRels = hasMoreRels && !showAllRels
-        ? relationships.slice(0, maxRelsToShow)
-        : relationships;
+    const allRelationships = conceptObj.relationships || [];
+
+    // Properties are relationships whose target concept is a ValueType or not an entity on canvas
+    const propertyRels = allRelationships.filter((rel) => {
+        const target = rel.roles?.[0]?.concept;
+        if (!target) return true;
+        if (entityNames && entityNames.has(target)) {
+            return false;
+        }
+        return true;
+    });
+
+    const isIdentifiedBy = (propName: string) => {
+        return conceptObj.identify_by?.includes(propName) ?? false;
+    };
 
     const handleStyle: React.CSSProperties = {
         opacity: isHovered ? 0.75 : 0,
@@ -147,7 +177,7 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                     borderRadius: '24px',
                     bgcolor: isDark ? '#1e293b' : '#ffffff',
                     border: '2px solid',
-                    borderColor: isHovered ? '#2563eb' : (isValueType ? '#8b5cf6' : '#3b82f6'),
+                    borderColor: isHovered ? '#2563eb' : isValueType ? '#8b5cf6' : '#3b82f6',
                     boxShadow: selected
                         ? '0 0 0 3px rgba(59, 130, 246, 0.35), 0 4px 12px rgba(59, 130, 246, 0.25)'
                         : isHovered
@@ -170,7 +200,6 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 }}
             >
                 {/* Connection Handles */}
-                {/* Top handles */}
                 <Handle type="target" position={Position.Top} id="top" style={{ ...handleStyle, left: '50%' }} />
                 <Handle type="source" position={Position.Top} id="top" style={{ ...handleStyle, left: '50%' }} />
                 <Handle type="target" position={Position.Top} id="top-left" style={{ ...handleStyle, left: '30%' }} />
@@ -178,7 +207,6 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 <Handle type="target" position={Position.Top} id="top-right" style={{ ...handleStyle, left: '70%' }} />
                 <Handle type="source" position={Position.Top} id="top-right" style={{ ...handleStyle, left: '70%' }} />
 
-                {/* Bottom handles */}
                 <Handle type="source" position={Position.Bottom} id="bottom" style={{ ...handleStyle, left: '50%' }} />
                 <Handle type="target" position={Position.Bottom} id="bottom" style={{ ...handleStyle, left: '50%' }} />
                 <Handle type="source" position={Position.Bottom} id="bottom-left" style={{ ...handleStyle, left: '30%' }} />
@@ -186,11 +214,9 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 <Handle type="source" position={Position.Bottom} id="bottom-right" style={{ ...handleStyle, left: '70%' }} />
                 <Handle type="target" position={Position.Bottom} id="bottom-right" style={{ ...handleStyle, left: '70%' }} />
 
-                {/* Left handles */}
                 <Handle type="target" position={Position.Left} id="left" style={handleStyle} />
                 <Handle type="source" position={Position.Left} id="left" style={handleStyle} />
 
-                {/* Right handles */}
                 <Handle type="source" position={Position.Right} id="right" style={handleStyle} />
                 <Handle type="target" position={Position.Right} id="right" style={handleStyle} />
 
@@ -303,14 +329,14 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
         );
     }
 
-    // Expanded view: displays concept type, extends, and all declared relationships
+    // Expanded view: matches diagram with blue header bar, isometric cube, and property list with key icons
     return (
         <Box
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
             sx={{
-                width: 225,
-                borderRadius: '8px',
+                width: 200,
+                borderRadius: '6px',
                 bgcolor: isDark ? '#1e293b' : '#ffffff',
                 border: '1px solid',
                 borderColor: selected
@@ -319,23 +345,17 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                     ? '#3b82f6'
                     : isDark
                     ? '#334155'
-                    : '#e2e8f0',
-                borderTop: `3.5px solid ${isValueType ? '#8b5cf6' : '#3b82f6'}`,
+                    : '#cbd5e1',
                 boxShadow: selected
-                    ? '0 0 0 3px rgba(59, 130, 246, 0.3), 0 4px 12px rgba(59, 130, 246, 0.2)'
+                    ? '0 0 0 2px rgba(59, 130, 246, 0.3), 0 4px 12px rgba(59, 130, 246, 0.15)'
                     : isHovered
-                    ? '0 4px 12px rgba(59, 130, 246, 0.15)'
-                    : '0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03)',
+                    ? '0 4px 12px rgba(0, 0, 0, 0.08)'
+                    : '0 1px 3px rgba(0, 0, 0, 0.04)',
                 overflow: 'hidden',
-                transition: 'all 0.2s ease',
-                '&:hover': {
-                    borderColor: '#3b82f6',
-                    boxShadow: '0 4px 12px rgba(59, 130, 246, 0.15)',
-                    '& .header-actions': { opacity: 1 },
-                    '& .react-flow__handle': { opacity: 0.75 },
-                },
-                '& .header-actions': {
-                    opacity: isHovered ? 1 : 0,
+                transition: 'all 0.15s ease',
+                position: 'relative',
+                '&:hover .header-actions': {
+                    opacity: 1,
                 },
             }}
         >
@@ -354,47 +374,34 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
             {/* Header Banner */}
             <Box
                 sx={{
-                    px: 1.5,
-                    py: 1,
-                    bgcolor: isDark ? 'rgba(30, 41, 59, 0.9)' : '#f8fafc',
+                    px: 1.2,
+                    py: 0.7,
+                    bgcolor: isDark ? 'rgba(30, 41, 59, 0.95)' : '#eff6ff',
                     borderBottom: '1px solid',
                     borderColor: isDark ? '#334155' : '#e2e8f0',
+                    borderTop: '3.5px solid #3b82f6',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                 }}
             >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexGrow: 1 }}>
-                    <IsometricCubeIcon size={18} />
-                    <Box sx={{ minWidth: 0 }}>
-                        <Typography
-                            variant="subtitle2"
-                            sx={{
-                                fontWeight: 700,
-                                fontSize: '0.88rem',
-                                fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-                                color: isDark ? '#f8fafc' : '#0f172a',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                lineHeight: 1.2,
-                            }}
-                        >
-                            {conceptObj.concept}
-                        </Typography>
-                        <Typography
-                            variant="caption"
-                            sx={{
-                                fontSize: '0.66rem',
-                                fontWeight: 600,
-                                color: isValueType ? '#a855f7' : '#3b82f6',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.04em',
-                            }}
-                        >
-                            {conceptObj.type}
-                        </Typography>
-                    </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, minWidth: 0, flexGrow: 1 }}>
+                    <IsometricCubeIcon size={16} />
+                    <Typography
+                        variant="subtitle2"
+                        sx={{
+                            fontWeight: 700,
+                            fontSize: '0.86rem',
+                            fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                            color: isDark ? '#f8fafc' : '#0f172a',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            lineHeight: 1.2,
+                        }}
+                    >
+                        {conceptObj.concept}
+                    </Typography>
                 </Box>
 
                 <Box
@@ -402,7 +409,7 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                     sx={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 0.2,
+                        gap: 0.1,
                         opacity: 0,
                         transition: 'opacity 0.15s ease',
                     }}
@@ -458,182 +465,84 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 </Box>
             </Box>
 
-            {/* Extends banner if present */}
-            {conceptObj.extends && conceptObj.extends.length > 0 && (
-                <Box
-                    sx={{
-                        px: 1.5,
-                        py: 0.4,
-                        bgcolor: isDark ? 'rgba(51, 65, 85, 0.4)' : '#f1f5f9',
-                        borderBottom: '1px solid',
-                        borderColor: isDark ? '#334155' : '#e2e8f0',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 0.5,
-                        flexWrap: 'wrap',
-                    }}
-                >
-                    <Typography variant="caption" sx={{ fontSize: '0.68rem', color: 'text.secondary' }}>
-                        extends:
-                    </Typography>
-                    {conceptObj.extends.map((sup) => (
-                        <Chip
-                            key={sup}
-                            size="small"
-                            label={sup}
-                            sx={{ height: 18, fontSize: '0.64rem', fontWeight: 600 }}
-                        />
-                    ))}
-                </Box>
-            )}
-
-            {/* Declared Relationships List */}
-            <Box sx={{ px: 1.5, py: 0.8 }}>
-                <Typography
-                    variant="caption"
-                    sx={{
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        color: 'text.secondary',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                        display: 'block',
-                        mb: 0.5,
-                    }}
-                >
-                    Relationships ({relationships.length})
-                </Typography>
-
-                {relationships.length === 0 ? (
-                    <Typography
-                        variant="caption"
-                        sx={{ fontStyle: 'italic', color: 'text.disabled', fontSize: '0.72rem', py: 0.5, display: 'block' }}
-                    >
-                        No declared relationships
-                    </Typography>
+            {/* Properties List matching screenshot */}
+            <Box sx={{ px: 1.2, py: 0.4 }}>
+                {propertyRels.length === 0 ? (
+                    <Box sx={{ py: 0.8, px: 0.4 }}>
+                        <Typography
+                            sx={{
+                                fontStyle: 'italic',
+                                color: '#94a3b8',
+                                fontSize: '0.74rem',
+                                fontFamily: "'Inter', system-ui, sans-serif",
+                            }}
+                        >
+                            No properties
+                        </Typography>
+                    </Box>
                 ) : (
-                    displayedRels.map((rel: OssieRelationship) => {
-                        const targetName = rel.roles?.[0]?.concept || 'Any';
+                    propertyRels.map((prop: OssieRelationship) => {
+                        const targetType = prop.roles?.[0]?.concept || 'String';
+                        const isKey = isIdentifiedBy(prop.name);
                         return (
                             <Box
-                                key={rel.name}
+                                key={prop.name}
                                 sx={{
-                                    py: 0.4,
+                                    py: 0.45,
+                                    px: 0.3,
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
-                                    gap: 1,
-                                    fontSize: '0.76rem',
+                                    gap: 1.5,
                                     borderBottom: '1px solid',
-                                    borderColor: isDark ? 'rgba(51,65,85,0.4)' : '#f1f5f9',
+                                    borderColor: isDark ? 'rgba(51, 65, 85, 0.3)' : '#f8fafc',
                                     '&:last-child': { borderBottom: 'none' },
-                                    '&:hover .rel-delete-btn': { opacity: 1 },
+                                    '&:hover .prop-delete-btn': { opacity: 1 },
                                 }}
                             >
-                                <Tooltip
-                                    title={
-                                        <Box>
-                                            <Typography variant="caption" sx={{ fontWeight: 700, display: 'block' }}>
-                                                {conceptObj.concept}.{rel.name}
-                                            </Typography>
-                                            <Typography variant="caption" sx={{ fontStyle: 'italic', display: 'block' }}>
-                                                {rel.verbalizes?.[0] || `{${conceptObj.concept}} ${rel.name} {${targetName}}`}
-                                            </Typography>
-                                            {rel.description && (
-                                                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.8)', display: 'block' }}>
-                                                    {rel.description}
-                                                </Typography>
-                                            )}
-                                        </Box>
-                                    }
+                                <Typography
+                                    sx={{
+                                        fontWeight: 600,
+                                        fontSize: '0.76rem',
+                                        color: isDark ? '#f1f5f9' : '#1e293b',
+                                        fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                                    }}
                                 >
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, minWidth: 0, flexGrow: 1 }}>
-                                        <AltRouteIcon sx={{ fontSize: 12, color: '#3b82f6', flexShrink: 0 }} />
-                                        <Typography
-                                            sx={{
-                                                fontWeight: 600,
-                                                fontSize: '0.76rem',
-                                                color: isDark ? '#f1f5f9' : '#1e293b',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                whiteSpace: 'nowrap',
-                                            }}
-                                        >
-                                            {rel.name}
-                                        </Typography>
-                                        <Typography sx={{ color: 'text.secondary', fontSize: '0.7rem' }}>➔</Typography>
-                                        <Typography
-                                            sx={{
-                                                fontSize: '0.74rem',
-                                                color: isDark ? '#94a3b8' : '#475569',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                whiteSpace: 'nowrap',
-                                            }}
-                                        >
-                                            {targetName}
-                                        </Typography>
-                                    </Box>
-                                </Tooltip>
-
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.4 }}>
-                                    {rel.multiplicity && (
-                                        <Typography
-                                            variant="caption"
-                                            sx={{
-                                                fontSize: '0.64rem',
-                                                fontWeight: 700,
-                                                color: '#f97316',
-                                                bgcolor: isDark ? 'rgba(249,115,22,0.15)' : '#fff7ed',
-                                                px: 0.5,
-                                                borderRadius: '3px',
-                                            }}
-                                        >
-                                            {rel.multiplicity === 'ManyToOne' ? 'N:1' : '1:1'}
-                                        </Typography>
-                                    )}
+                                    {prop.name}
+                                </Typography>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                    <Typography
+                                        sx={{
+                                            fontSize: '0.73rem',
+                                            color: '#94a3b8',
+                                            fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                                        }}
+                                    >
+                                        {targetType}
+                                    </Typography>
+                                    {isKey && <KeyIcon size={12} />}
                                     <IconButton
-                                        className="rel-delete-btn"
+                                        className="prop-delete-btn"
                                         size="small"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            onDeleteRelationship?.(conceptObj.concept, rel.name);
+                                            onDeleteRelationship?.(conceptObj.concept, prop.name);
                                         }}
                                         sx={{
-                                            p: 0.2,
+                                            p: 0.1,
+                                            ml: 0.3,
                                             opacity: 0,
                                             transition: 'opacity 0.15s ease',
                                             color: isDark ? '#f87171' : '#dc2626',
                                             '&:hover': { bgcolor: isDark ? 'rgba(239,68,68,0.15)' : 'rgba(239,68,68,0.1)' },
                                         }}
                                     >
-                                        <CloseIcon sx={{ fontSize: 12 }} />
+                                        <CloseIcon sx={{ fontSize: 11 }} />
                                     </IconButton>
                                 </Box>
                             </Box>
                         );
                     })
-                )}
-
-                {hasMoreRels && (
-                    <Typography
-                        variant="caption"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            setShowAllRels((p) => !p);
-                        }}
-                        sx={{
-                            cursor: 'pointer',
-                            color: '#3b82f6',
-                            fontSize: '0.7rem',
-                            fontWeight: 600,
-                            mt: 0.5,
-                            display: 'block',
-                            '&:hover': { textDecoration: 'underline' },
-                        }}
-                    >
-                        {showAllRels ? 'Show less' : `+${relationships.length - maxRelsToShow} more...`}
-                    </Typography>
                 )}
             </Box>
 
