@@ -23,7 +23,7 @@ import {
     AddCircleOutlineOutlined as AddCircleOutlineIcon,
     Close as CloseIcon,
 } from '@mui/icons-material';
-import { OssieConcept, OssieRelationship } from './types';
+import { OssieConcept, OssieRelationship, toSnakeCase } from './types';
 import { useThemeContext } from '../../../ThemeContext';
 
 export const IsometricCubeIcon = memo(({ size = 20 }: { size?: number }) => (
@@ -237,19 +237,21 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 <IsometricCubeIcon size={20} />
 
                 {/* Concept Name */}
-                <Typography
-                    variant="subtitle1"
-                    sx={{
-                        fontWeight: 600,
-                        fontSize: '0.98rem',
-                        fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                        color: isDark ? '#f8fafc' : '#0f172a',
-                        whiteSpace: 'nowrap',
-                        letterSpacing: '-0.01em',
-                    }}
-                >
-                    {conceptObj.concept}
-                </Typography>
+                <Tooltip title={`Concept: ${conceptObj.concept} (id: "${conceptObj.id || toSnakeCase(conceptObj.concept)}")`}>
+                    <Typography
+                        variant="subtitle1"
+                        sx={{
+                            fontWeight: 600,
+                            fontSize: '0.98rem',
+                            fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                            color: isDark ? '#f8fafc' : '#0f172a',
+                            whiteSpace: 'nowrap',
+                            letterSpacing: '-0.01em',
+                        }}
+                    >
+                        {conceptObj.concept}
+                    </Typography>
+                </Tooltip>
 
                 {/* Hover Action Menu */}
                 <Box
@@ -404,21 +406,38 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
             >
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, minWidth: 0, flexGrow: 1 }}>
                     <IsometricCubeIcon size={16} />
-                    <Typography
-                        variant="subtitle2"
-                        sx={{
-                            fontWeight: 700,
-                            fontSize: '0.86rem',
-                            fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                            color: isDark ? '#f8fafc' : '#0f172a',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            lineHeight: 1.2,
-                        }}
-                    >
-                        {conceptObj.concept}
-                    </Typography>
+                    <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+                        <Typography
+                            variant="subtitle2"
+                            sx={{
+                                fontWeight: 700,
+                                fontSize: '0.86rem',
+                                fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+                                color: isDark ? '#f8fafc' : '#0f172a',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                lineHeight: 1.2,
+                            }}
+                        >
+                            {conceptObj.concept}
+                        </Typography>
+                        <Typography
+                            variant="caption"
+                            sx={{
+                                fontSize: '0.66rem',
+                                color: isDark ? '#94a3b8' : '#64748b',
+                                fontFamily: "'JetBrains Mono', monospace",
+                                display: 'block',
+                                lineHeight: 1.1,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            id: {conceptObj.id || toSnakeCase(conceptObj.concept)}
+                        </Typography>
+                    </Box>
                 </Box>
 
                 <Box

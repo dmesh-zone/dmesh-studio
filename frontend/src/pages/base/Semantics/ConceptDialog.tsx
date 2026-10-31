@@ -34,7 +34,7 @@ import {
     Chip,
 } from '@mui/material';
 import { Schema as SchemaIcon } from '@mui/icons-material';
-import { OssieConcept, ConceptType, BUILT_IN_CONCEPTS } from './types';
+import { OssieConcept, ConceptType, BUILT_IN_CONCEPTS, toSnakeCase } from './types';
 
 interface ConceptDialogProps {
     open: boolean;
@@ -80,19 +80,31 @@ export const ConceptDialog: React.FC<ConceptDialogProps> = ({
     }, [open, initialConcept]);
 
     const handleSave = () => {
-        const trimmedConcept = concept.trim().replace(/\s+/g, '_');
+        const trimmedConcept = concept.trim();
         if (!trimmedConcept) {
             setError('Concept name is required.');
             return;
         }
 
-        // Check duplicate name if not editing same item
-        if (!isEdit && existingNames.includes(trimmedConcept)) {
-            setError(`A concept named '${trimmedConcept}' already exists in this ontology.`);
+        const conceptId = toSnakeCase(trimmedConcept);
+
+        // Check duplicate name or ID if not editing same item
+        const duplicate = existingNames.some(
+            (n) => n.toLowerCase() === trimmedConcept.toLowerCase() || n.toLowerCase() === conceptId.toLowerCase()
+        );
+
+        if (!isEdit && duplicate) {
+            setError(`A concept named '${trimmedConcept}' (id: '${conceptId}') already exists in this ontology.`);
             return;
         }
-        if (isEdit && initialConcept && initialConcept.concept !== trimmedConcept && existingNames.includes(trimmedConcept)) {
-            setError(`A concept named '${trimmedConcept}' already exists in this ontology.`);
+        if (
+            isEdit &&
+            initialConcept &&
+            initialConcept.concept !== trimmedConcept &&
+            initialConcept.id !== conceptId &&
+            duplicate
+        ) {
+            setError(`A concept named '${trimmedConcept}' (id: '${conceptId}') already exists in this ontology.`);
             return;
         }
 
@@ -103,6 +115,7 @@ export const ConceptDialog: React.FC<ConceptDialogProps> = ({
 
         const newConcept: OssieConcept = {
             ...(initialConcept || {}),
+            id: conceptId,
             concept: trimmedConcept,
             type,
             ...(description.trim() ? { description: description.trim() } : {}),
@@ -139,19 +152,41 @@ export const ConceptDialog: React.FC<ConceptDialogProps> = ({
                 )}
 
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pt: 1 }}>
-                    <TextField
-                        label="Concept Name"
-                        placeholder="e.g. Order, Customer, Article, SocialSecurityNr"
-                        value={concept}
-                        onChange={(e) => {
-                            setConcept(e.target.value);
-                            setError(null);
-                        }}
-                        required
-                        fullWidth
-                        size="small"
-                        helperText="Unique identifier for this concept in the Apache Ossie ontology"
-                    />
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.8 }}>
+                        <TextField
+                            label="Concept Business Name"
+                            placeholder="e.g. Order Item, Customer, Category"
+                            value={concept}
+                            onChange={(e) => {
+                                setConcept(e.target.value);
+                                setError(null);
+                            }}
+                            required
+                            fullWidth
+                            size="small"
+                            helperText="Business name for this concept (e.g. Order Item)"
+                        />
+                        {concept.trim() && (
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, pl: 0.5 }}>
+                                <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                                    Generated ID:
+                                </Typography>
+                                <Chip
+                                    size="small"
+                                    label={`id: "${toSnakeCase(concept.trim())}"`}
+                                    sx={{
+                                        height: 20,
+                                        fontSize: '0.72rem',
+                                        fontFamily: "'JetBrains Mono', monospace",
+                                        fontWeight: 600,
+                                        bgcolor: 'rgba(59, 130, 246, 0.12)',
+                                        color: '#2563eb',
+                                        border: '1px solid rgba(59, 130, 246, 0.25)',
+                                    }}
+                                />
+                            </Box>
+                        )}
+                    </Box>
 
                     {/* Concept Type Selector */}
                     <FormControl component="fieldset">

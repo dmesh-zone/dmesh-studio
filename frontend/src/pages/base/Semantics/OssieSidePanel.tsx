@@ -55,7 +55,7 @@ import {
     Save as SaveIcon,
 } from '@mui/icons-material';
 import YAML from 'yaml';
-import { OssieOntology, OssieConcept, OssieRelationship, Multiplicity } from './types';
+import { OssieOntology, OssieConcept, OssieRelationship, Multiplicity, toSnakeCase } from './types';
 import InteractiveYaml from '../../../InteractiveYaml';
 import { useThemeContext } from '../../../ThemeContext';
 import { IsometricCubeIcon } from './ConceptNode';
@@ -255,10 +255,21 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
                     </Tooltip>
 
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
-                        <Box sx={{ height: '2px', width: 24, bgcolor: '#3b82f6' }} />
+                        <Typography
+                            variant="caption"
+                            sx={{
+                                fontFamily: "'JetBrains Mono', monospace",
+                                fontWeight: 700,
+                                fontSize: '0.74rem',
+                                color: isDark ? '#93c5fd' : '#2563eb',
+                            }}
+                        >
+                            ({multiplicity === 'OneToOne' ? '1' : 'N'})
+                        </Typography>
+                        <Box sx={{ height: '2px', width: 16, bgcolor: '#3b82f6' }} />
                         <Chip
                             size="small"
-                            label={multiplicity || 'relates to'}
+                            label={`${multiplicity || 'ManyToOne'} (${multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
                             sx={{
                                 height: 22,
                                 fontSize: '0.68rem',
@@ -268,6 +279,18 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
                                 border: `1px solid ${multColors.border}`,
                             }}
                         />
+                        <Box sx={{ height: '2px', width: 16, bgcolor: '#3b82f6' }} />
+                        <Typography
+                            variant="caption"
+                            sx={{
+                                fontFamily: "'JetBrains Mono', monospace",
+                                fontWeight: 700,
+                                fontSize: '0.74rem',
+                                color: isDark ? '#c4b5fd' : '#7c3aed',
+                            }}
+                        >
+                            (1)
+                        </Typography>
                         <ArrowForwardIcon sx={{ fontSize: 16, color: '#3b82f6' }} />
                     </Box>
 
@@ -438,12 +461,12 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
 
     const selectedConcept: OssieConcept | null = useMemo(() => {
         if (!selectedConceptName) return null;
-        return (model.ontology || []).find((c) => c.concept === selectedConceptName) || null;
+        return (model.ontology || []).find((c) => c.concept === selectedConceptName || (c.id && c.id === selectedConceptName)) || null;
     }, [model.ontology, selectedConceptName]);
 
     const activeRelationship: { sourceConcept: string; relationship: OssieRelationship } | null = useMemo(() => {
         if (!selectedRelationship) return null;
-        const src = (model.ontology || []).find((c) => c.concept === selectedRelationship.sourceConcept);
+        const src = (model.ontology || []).find((c) => c.concept === selectedRelationship.sourceConcept || (c.id && c.id === selectedRelationship.sourceConcept));
         if (!src) return null;
         const rel = (src.relationships || []).find((r) => r.name === selectedRelationship.relationshipName);
         if (!rel) return null;
@@ -457,7 +480,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
         for (const c of model.ontology || []) {
             if (c.concept === selectedConcept.concept) continue;
             for (const rel of c.relationships || []) {
-                if (rel.roles?.some((role) => role.concept === selectedConcept.concept)) {
+                if (rel.roles?.some((role) => role.concept === selectedConcept.concept || (selectedConcept.id && role.concept === selectedConcept.id))) {
                     results.push({
                         sourceConcept: c.concept,
                         relationship: rel,
@@ -499,7 +522,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
         if (activeRelationship) {
             filename = `${activeRelationship.sourceConcept}_${activeRelationship.relationship.name}.yaml`;
         } else if (selectedConcept) {
-            filename = `${selectedConcept.concept}.yaml`;
+            filename = `${selectedConcept.id || toSnakeCase(selectedConcept.concept)}.yaml`;
         }
         link.setAttribute('download', filename);
         document.body.appendChild(link);
@@ -554,9 +577,24 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
                             <IsometricCubeIcon size={24} />
-                            <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1.2rem', lineHeight: 1.2 }}>
-                                {selectedConcept.concept}
-                            </Typography>
+                            <Box>
+                                <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1.2rem', lineHeight: 1.2 }}>
+                                    {selectedConcept.concept}
+                                </Typography>
+                                <Typography
+                                    variant="caption"
+                                    sx={{
+                                        fontFamily: "'JetBrains Mono', monospace",
+                                        fontWeight: 600,
+                                        fontSize: '0.72rem',
+                                        color: isDark ? '#94a3b8' : '#64748b',
+                                        display: 'block',
+                                        mt: 0.2,
+                                    }}
+                                >
+                                    id: {selectedConcept.id || toSnakeCase(selectedConcept.concept)}
+                                </Typography>
+                            </Box>
                         </Box>
                         <Chip
                             size="small"
@@ -605,7 +643,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.8, mt: 1.5 }}>
                         <Chip
                             size="small"
-                            label={`${properties.length} Attributes`}
+                            label={`${properties.length} Properties`}
                             sx={{ fontSize: '0.72rem', height: 22, fontWeight: 600 }}
                         />
                         {identifyByList.length > 0 && (
@@ -665,11 +703,11 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                     </Box>
                 )}
 
-                {/* Attributes / Properties Section */}
+                {/* Properties Section */}
                 <Box>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                         <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                            Attributes &amp; Properties ({properties.length})
+                            Properties ({properties.length})
                         </Typography>
                     </Box>
 
@@ -685,7 +723,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                             }}
                         >
                             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                No attributes or ValueType relationships defined on this concept.
+                                No properties or ValueType relationships defined on this concept.
                             </Typography>
                         </Box>
                     ) : (
@@ -865,20 +903,18 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                                 {rel.name}
                                             </Typography>
                                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                                {rel.multiplicity && (
-                                                    <Chip
-                                                        size="small"
-                                                        label={rel.multiplicity}
-                                                        sx={{
-                                                            height: 20,
-                                                            fontSize: '0.66rem',
-                                                            fontWeight: 600,
-                                                            bgcolor: multColors.bg,
-                                                            color: multColors.text,
-                                                            border: `1px solid ${multColors.border}`,
-                                                        }}
-                                                    />
-                                                )}
+                                                <Chip
+                                                    size="small"
+                                                    label={`${rel.multiplicity || 'ManyToOne'} (${rel.multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
+                                                    sx={{
+                                                        height: 20,
+                                                        fontSize: '0.66rem',
+                                                        fontWeight: 700,
+                                                        bgcolor: multColors.bg,
+                                                        color: multColors.text,
+                                                        border: `1px solid ${multColors.border}`,
+                                                    }}
+                                                />
                                                 {onDeleteRelationship && (
                                                     <Tooltip title={`Delete relationship "${rel.name}"`}>
                                                         <IconButton
@@ -900,9 +936,45 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                             </Box>
                                         </Box>
 
-                                        {/* Target Connection Link */}
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.8 }}>
-                                            <ArrowForwardIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
+                                        {/* Target Connection Link & Cardinality Flow */}
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.8, flexWrap: 'wrap' }}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                                                <Typography
+                                                    variant="caption"
+                                                    sx={{
+                                                        fontFamily: "'JetBrains Mono', monospace",
+                                                        fontWeight: 700,
+                                                        fontSize: '0.72rem',
+                                                        color: isDark ? '#93c5fd' : '#2563eb',
+                                                        bgcolor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff',
+                                                        px: 0.6,
+                                                        py: 0.2,
+                                                        borderRadius: 1,
+                                                        border: '1px solid',
+                                                        borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#bfdbfe',
+                                                    }}
+                                                >
+                                                    {rel.multiplicity === 'OneToOne' ? '1' : 'N'}
+                                                </Typography>
+                                                <ArrowForwardIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
+                                                <Typography
+                                                    variant="caption"
+                                                    sx={{
+                                                        fontFamily: "'JetBrains Mono', monospace",
+                                                        fontWeight: 700,
+                                                        fontSize: '0.72rem',
+                                                        color: isDark ? '#c4b5fd' : '#7c3aed',
+                                                        bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
+                                                        px: 0.6,
+                                                        py: 0.2,
+                                                        borderRadius: 1,
+                                                        border: '1px solid',
+                                                        borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#ddd6fe',
+                                                    }}
+                                                >
+                                                    1
+                                                </Typography>
+                                            </Box>
                                             <Tooltip title={`Navigate to concept "${targetName}"`}>
                                                 <Chip
                                                     icon={<IsometricCubeIcon size={14} />}
@@ -1000,7 +1072,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                         }}
                                     >
                                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.8 }}>
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
                                                 <Tooltip title={`Navigate to source concept "${sourceConcept}"`}>
                                                     <Chip
                                                         icon={<IsometricCubeIcon size={14} />}
@@ -1019,7 +1091,29 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                                         }}
                                                     />
                                                 </Tooltip>
+                                                <Typography
+                                                    variant="caption"
+                                                    sx={{
+                                                        fontFamily: "'JetBrains Mono', monospace",
+                                                        fontWeight: 700,
+                                                        fontSize: '0.72rem',
+                                                        color: isDark ? '#c4b5fd' : '#7c3aed',
+                                                    }}
+                                                >
+                                                    ({relationship.multiplicity === 'OneToOne' ? '1' : 'N'})
+                                                </Typography>
                                                 <ArrowForwardIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
+                                                <Typography
+                                                    variant="caption"
+                                                    sx={{
+                                                        fontFamily: "'JetBrains Mono', monospace",
+                                                        fontWeight: 700,
+                                                        fontSize: '0.72rem',
+                                                        color: isDark ? '#93c5fd' : '#2563eb',
+                                                    }}
+                                                >
+                                                    (1)
+                                                </Typography>
                                                 <Typography
                                                     variant="caption"
                                                     sx={{
@@ -1031,19 +1125,18 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                                     {relationship.name}
                                                 </Typography>
                                             </Box>
-                                            {relationship.multiplicity && (
-                                                <Chip
-                                                    size="small"
-                                                    label={relationship.multiplicity}
-                                                    sx={{
-                                                        height: 20,
-                                                        fontSize: '0.66rem',
-                                                        fontWeight: 600,
-                                                        bgcolor: multColors.bg,
-                                                        color: multColors.text,
-                                                    }}
-                                                />
-                                            )}
+                                            <Chip
+                                                size="small"
+                                                label={`${relationship.multiplicity || 'ManyToOne'} (${relationship.multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
+                                                sx={{
+                                                    height: 20,
+                                                    fontSize: '0.66rem',
+                                                    fontWeight: 700,
+                                                    bgcolor: multColors.bg,
+                                                    color: multColors.text,
+                                                    border: `1px solid ${multColors.border}`,
+                                                }}
+                                            />
                                         </Box>
 
                                         {relationship.verbalizes && relationship.verbalizes.length > 0 && (

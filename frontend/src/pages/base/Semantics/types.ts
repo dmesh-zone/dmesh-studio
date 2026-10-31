@@ -47,6 +47,7 @@ export interface OssieRelationship {
 }
 
 export interface OssieConcept {
+    id?: string;
     concept: string;
     type: ConceptType;
     description?: string;
@@ -56,6 +57,18 @@ export interface OssieConcept {
     requires?: string[];
     relationships?: OssieRelationship[];
     iri?: string;
+}
+
+/**
+ * Converts a concept business name into a snake_case id.
+ * e.g. "Order Item" -> "order_item", "LineItem" -> "line_item", "Product" -> "product"
+ */
+export function toSnakeCase(str: string): string {
+    return str
+        .trim()
+        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .replace(/[\s\-_]+/g, '_')
+        .toLowerCase();
 }
 
 export interface OssieOntology {
@@ -328,7 +341,9 @@ export function sanitizeOssieOntology(ontology: OssieOntology): OssieOntology {
         version: ontology.version || '0.2.0.dev0',
         name: ontology.name || 'enterprise_ontology',
         ontology: (ontology.ontology || []).map((c) => {
+            const conceptId = c.id || toSnakeCase(c.concept);
             const comp: OssieConcept = {
+                id: conceptId,
                 concept: c.concept,
                 type: c.type || 'EntityType',
             };

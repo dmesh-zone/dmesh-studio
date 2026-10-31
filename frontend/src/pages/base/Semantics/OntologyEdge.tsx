@@ -228,6 +228,19 @@ export const OntologyEdge = memo(({
 
         targetCardX = tx - ux * endOffset + px * perpDist;
         targetCardY = ty - uy * endOffset + py * perpDist;
+    } else if (isSelfLoop && (sourceCardinality || targetCardinality)) {
+        const nodeW = sourceNode?.measured?.width || (isExpandedView ? 200 : 140);
+        const nodeX = sourceNode?.internals?.positionAbsolute?.x ?? sourceX;
+        const nodeY = sourceNode?.internals?.positionAbsolute?.y ?? sourceY;
+        const startX = nodeX + nodeW * 0.72;
+        const startY = nodeY - 5;
+        const endX = nodeX + nodeW * 0.38;
+        const endY = nodeY - 5;
+
+        sourceCardX = startX + 14;
+        sourceCardY = startY - 14;
+        targetCardX = endX - 14;
+        targetCardY = endY - 14;
     }
 
     const isSelected = Boolean(edgeData?.isSelected);
@@ -238,6 +251,23 @@ export const OntologyEdge = memo(({
         filter: isSelected ? 'drop-shadow(0 0 5px rgba(59, 130, 246, 0.6))' : 'none',
         cursor: 'pointer',
         ...style,
+    };
+
+    const cardinalityBadgeStyle: React.CSSProperties = {
+        position: 'absolute',
+        fontSize: 10,
+        fontFamily: "'JetBrains Mono', monospace",
+        fontWeight: 700,
+        color: isDark ? '#93c5fd' : '#1d4ed8',
+        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.94)',
+        border: '1px solid',
+        borderColor: isDark ? 'rgba(59, 130, 246, 0.45)' : 'rgba(59, 130, 246, 0.35)',
+        borderRadius: '4px',
+        padding: '1px 4px',
+        lineHeight: 1.1,
+        pointerEvents: 'none',
+        userSelect: 'none',
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
     };
 
     return (
@@ -279,36 +309,24 @@ export const OntologyEdge = memo(({
                     </div>
                 </EdgeLabelRenderer>
             )}
-            {sourceCardinality && !isSelfLoop && (
+            {sourceCardinality && (
                 <EdgeLabelRenderer>
                     <div
                         style={{
-                            position: 'absolute',
+                            ...cardinalityBadgeStyle,
                             transform: `translate(-50%, -50%) translate(${sourceCardX}px, ${sourceCardY}px)`,
-                            fontSize: 10.5,
-                            fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                            fontWeight: 600,
-                            color: isDark ? '#94a3b8' : '#64748b',
-                            pointerEvents: 'none',
-                            userSelect: 'none',
                         }}
                     >
                         {sourceCardinality}
                     </div>
                 </EdgeLabelRenderer>
             )}
-            {targetCardinality && !isSelfLoop && (
+            {targetCardinality && (
                 <EdgeLabelRenderer>
                     <div
                         style={{
-                            position: 'absolute',
+                            ...cardinalityBadgeStyle,
                             transform: `translate(-50%, -50%) translate(${targetCardX}px, ${targetCardY}px)`,
-                            fontSize: 10.5,
-                            fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-                            fontWeight: 600,
-                            color: isDark ? '#94a3b8' : '#64748b',
-                            pointerEvents: 'none',
-                            userSelect: 'none',
                         }}
                     >
                         {targetCardinality}

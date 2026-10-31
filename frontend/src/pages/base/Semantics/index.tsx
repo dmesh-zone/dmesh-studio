@@ -84,6 +84,7 @@ import {
     createEmptyOssieOntology,
     SAMPLE_OSSIE_ONTOLOGY,
     SAMPLE_CONCEPT_POSITIONS,
+    toSnakeCase,
 } from './types';
 
 interface SemanticsProps {
@@ -96,6 +97,20 @@ const nodeTypes = {
 
 const edgeTypes = {
     ontologyEdge: OntologyEdge,
+};
+
+export const getMultiplicityCardinality = (multiplicity?: string): { source: string; target: string; notation: string } => {
+    switch (multiplicity) {
+        case 'OneToOne':
+            return { source: '1', target: '1', notation: '1:1' };
+        case 'OneToMany':
+            return { source: '1', target: 'N', notation: '1:N' };
+        case 'ManyToMany':
+            return { source: 'N', target: 'M', notation: 'N:M' };
+        case 'ManyToOne':
+        default:
+            return { source: 'N', target: '1', notation: 'N:1' };
+    }
 };
 
 const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
@@ -152,6 +167,12 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setSidePanelOpen(true);
     }, []);
 
+    const handleCloseSidePanel = useCallback(() => {
+        setSidePanelOpen(false);
+        setSelectedConceptName(null);
+        setSelectedRelationship(null);
+    }, []);
+
     // UI state for model dropdown menu, save dialog, and snackbar notifications
     const [modelMenuAnchor, setModelMenuAnchor] = useState<null | HTMLElement>(null);
     const [saveDialogOpen, setSaveDialogOpen] = useState(false);
@@ -174,7 +195,12 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     }, [ontologyModel.ontology]);
 
     const entityNamesSet = useMemo(() => {
-        return new Set(entityConcepts.map((c) => c.concept));
+        const set = new Set<string>();
+        for (const c of entityConcepts) {
+            set.add(c.concept);
+            if (c.id) set.add(c.id);
+        }
+        return set;
     }, [entityConcepts]);
 
     // Total inter-entity relationships count
@@ -204,7 +230,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setOntologyModel((prev) => ({
             ...prev,
             ontology: prev.ontology
-                .filter((c) => c.concept !== conceptName)
+                .filter((c) => c.concept !== conceptName && c.id !== conceptName)
                 .map((c) => ({
                     ...c,
                     relationships: (c.relationships || []).filter(
@@ -217,20 +243,27 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     // Save Concept (Add or Edit)
     const handleSaveConcept = useCallback((savedConcept: OssieConcept) => {
         setOntologyModel((prev) => {
-            const exists = prev.ontology.some((c) => c.concept === savedConcept.concept);
-            const isRenaming = editingConcept && editingConcept.concept !== savedConcept.concept;
+            const conceptId = savedConcept.id || toSnakeCase(savedConcept.concept);
+            const normalizedConcept: OssieConcept = {
+                ...savedConcept,
+                id: conceptId,
+            };
 
-            if (isRenaming && selectedConceptName === editingConcept.concept) {
-                setSelectedConceptName(savedConcept.concept);
+            const exists = prev.ontology.some((c) => c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id));
+            const isRenaming = editingConcept && (editingConcept.concept !== normalizedConcept.concept || (editingConcept.id && editingConcept.id !== normalizedConcept.id));
+
+            if (isRenaming && (selectedConceptName === editingConcept.concept || (editingConcept.id && selectedConceptName === editingConcept.id))) {
+                setSelectedConceptName(normalizedConcept.concept);
             }
 
             let updatedOntology: OssieConcept[];
             if (isRenaming) {
                 const oldName = editingConcept.concept;
-                const newName = savedConcept.concept;
+                const newName = normalizedConcept.concept;
+                const oldId = editingConcept.id;
                 updatedOntology = prev.ontology.map((c) => {
-                    if (c.concept === oldName) {
-                        return savedConcept;
+                    if (c.concept === oldName || (oldId && c.id === oldId)) {
+                        return normalizedConcept;
                     }
                     if (c.relationships) {
                         return {
@@ -238,7 +271,9 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             relationships: c.relationships.map((r) => ({
                                 ...r,
                                 roles: r.roles?.map((role) =>
-                                    role.concept === oldName ? { ...role, concept: newName } : role
+                                    role.concept === oldName || (oldId && role.concept === oldId)
+                                        ? { ...role, concept: newName }
+                                        : role
                                 ),
                             })),
                         };
@@ -247,17 +282,18 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 });
                 // Rename in position map
                 setNodePositions((pos) => {
-                    if (!pos[oldName]) return pos;
-                    const next = { ...pos, [newName]: pos[oldName] };
-                    delete next[oldName];
+                    const posKey = pos[oldName] ? oldName : (oldId && pos[oldId] ? oldId : null);
+                    if (!posKey) return pos;
+                    const next = { ...pos, [newName]: pos[posKey] };
+                    if (posKey !== newName) delete next[posKey];
                     return next;
                 });
             } else if (exists) {
                 updatedOntology = prev.ontology.map((c) =>
-                    c.concept === savedConcept.concept ? savedConcept : c
+                    c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id) ? normalizedConcept : c
                 );
             } else {
-                updatedOntology = [...prev.ontology, savedConcept];
+                updatedOntology = [...prev.ontology, normalizedConcept];
             }
 
             return {
@@ -361,8 +397,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 const existing = nodeMap.get(conceptObj.concept);
                 const col = idx % 3;
                 const row = Math.floor(idx / 3);
-                const defaultX = nodePositions[conceptObj.concept]?.x ?? (80 + col * 340);
-                const defaultY = nodePositions[conceptObj.concept]?.y ?? (100 + row * 260);
+                const defaultX = nodePositions[conceptObj.concept]?.x ?? (conceptObj.id ? nodePositions[conceptObj.id]?.x : undefined) ?? (80 + col * 340);
+                const defaultY = nodePositions[conceptObj.concept]?.y ?? (conceptObj.id ? nodePositions[conceptObj.id]?.y : undefined) ?? (100 + row * 260);
 
                 const nodeData: ConceptNodeData = {
                     conceptObj,
@@ -373,7 +409,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     onAddRelationship: handleOpenAddRelationship,
                     onDeleteRelationship: handleDeleteRelationship,
                     onSelectConcept: handleSelectConcept,
-                    isSelected: selectedConceptName === conceptObj.concept,
+                    isSelected: selectedConceptName === conceptObj.concept || (conceptObj.id && selectedConceptName === conceptObj.id),
                 };
 
                 return {
@@ -415,6 +451,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     selectedRelationship.relationshipName === rel.name
                 );
 
+                const card = getMultiplicityCardinality(rel.multiplicity);
+
                 newEdges.push({
                     id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
                     source: conceptObj.concept,
@@ -426,6 +464,9 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                         isExpandedView,
                         verbalizes: rel.verbalizes,
                         multiplicity: rel.multiplicity,
+                        sourceCardinality: card.source,
+                        targetCardinality: card.target,
+                        cardinalityNotation: card.notation,
                         isSelected,
                         onSelectRelationship: handleSelectRelationship,
                     },
@@ -563,6 +604,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 for (const rel of conceptObj.relationships || []) {
                     const targetConcept = rel.roles?.[0]?.concept || conceptObj.concept;
                     if (!entityNames.has(targetConcept)) continue;
+                    const card = getMultiplicityCardinality(rel.multiplicity);
                     targetEdges.push({
                         id: `edge-${conceptObj.concept}-${targetConcept}-${rel.name}`,
                         source: conceptObj.concept,
@@ -574,6 +616,11 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             isExpandedView,
                             verbalizes: rel.verbalizes,
                             multiplicity: rel.multiplicity,
+                            sourceCardinality: card.source,
+                            targetCardinality: card.target,
+                            cardinalityNotation: card.notation,
+                            isSelected: false,
+                            onSelectRelationship: handleSelectRelationship,
                         },
                         markerEnd: {
                             type: MarkerType.ArrowClosed,
@@ -724,6 +771,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             handleSelectRelationship(edge.source, edge.label as string);
                         }
                     }}
+                    onPaneClick={handleCloseSidePanel}
                     nodeTypes={nodeTypes}
                     edgeTypes={edgeTypes}
                     colorMode={isDark ? 'dark' : 'light'}
@@ -1170,11 +1218,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 selectedRelationship={selectedRelationship}
                 initialViewMode={sidePanelViewMode}
                 availableConcepts={existingConceptNames}
-                onClose={() => {
-                    setSidePanelOpen(false);
-                    setSelectedConceptName(null);
-                    setSelectedRelationship(null);
-                }}
+                onClose={handleCloseSidePanel}
                 onSelectConcept={handleSelectConcept}
                 onSelectRelationship={setSelectedRelationship}
                 onEditConcept={handleEditConcept}
