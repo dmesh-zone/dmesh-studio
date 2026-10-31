@@ -23,6 +23,10 @@ import {
     useNodesState,
     useEdgesState,
     Connection,
+    ConnectionMode,
+    ConnectionLineType,
+    OnConnectStart,
+    OnConnectEnd,
     Edge,
     Node,
     NodeChange,
@@ -495,6 +499,22 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         handleSelectRelationship,
     ]);
 
+    // Track the originating node when the user initiates a connection drag
+    const connectStartRef = useRef<{ nodeId: string | null; handleId: string | null } | null>(null);
+
+    const onConnectStart: OnConnectStart = useCallback((_event, params) => {
+        connectStartRef.current = {
+            nodeId: params.nodeId,
+            handleId: params.handleId,
+        };
+    }, []);
+
+    const onConnectEnd: OnConnectEnd = useCallback(() => {
+        setTimeout(() => {
+            connectStartRef.current = null;
+        }, 120);
+    }, []);
+
     // Handle user drawing a connection between two concepts
     const onConnect = useCallback(
         (connection: Connection) => {
@@ -502,8 +522,20 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 return;
             }
 
-            const fromConcept = connection.source;
-            const toConcept = connection.target;
+            // Always ensure the concept where the drag started is the source,
+            // and the concept where the connector was dropped is the target,
+            // so the arrow ALWAYS points to the target concept.
+            const startNodeId = connectStartRef.current?.nodeId;
+            let fromConcept: string;
+            let toConcept: string;
+
+            if (startNodeId && (connection.source === startNodeId || connection.target === startNodeId)) {
+                fromConcept = startNodeId;
+                toConcept = connection.source === startNodeId ? connection.target : connection.source;
+            } else {
+                fromConcept = connection.source;
+                toConcept = connection.target;
+            }
 
             setOntologyModel((prev) => {
                 const sourceComp = prev.ontology.find((c) => c.concept === fromConcept);
@@ -511,7 +543,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
 
                 const baseRelName = fromConcept === toConcept
                     ? 'self_related'
-                    : `relates_to_${toConcept.toLowerCase().replace(/\s+/g, '_')}`;
+                    : `relates_to_${toSnakeCase(toConcept)}`;
 
                 let relName = baseRelName;
                 let counter = 1;
@@ -538,6 +570,59 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     }),
                 };
             });
+
+            setSnackbarMsg(`Connected ${fromConcept} → ${toConcept}`);
+        },
+        []
+    );
+
+    const handleReverseRelationshipDirection = useCallback(
+        (currentSource: string, relName: string) => {
+            let targetConceptName: string | null = null;
+            setOntologyModel((prev) => {
+                const src = prev.ontology.find((c) => c.concept === currentSource);
+                const rel = src?.relationships?.find((r) => r.name === relName);
+                if (!src || !rel) return prev;
+                const newSource = rel.roles?.[0]?.concept;
+                if (!newSource || newSource === currentSource) return prev;
+
+                targetConceptName = newSource;
+                const swappedRel: OssieRelationship = {
+                    ...rel,
+                    roles: [{ concept: currentSource }],
+                    verbalizes: [`{${newSource}} relates to {${currentSource}}`],
+                    description: rel.description
+                        ? `Relationship connecting ${newSource} to ${currentSource}`
+                        : undefined,
+                };
+
+                return {
+                    ...prev,
+                    ontology: prev.ontology.map((c) => {
+                        if (c.concept === currentSource) {
+                            return {
+                                ...c,
+                                relationships: (c.relationships || []).filter((r) => r.name !== relName),
+                            };
+                        }
+                        if (c.concept === newSource) {
+                            return {
+                                ...c,
+                                relationships: [...(c.relationships || []), swappedRel],
+                            };
+                        }
+                        return c;
+                    }),
+                };
+            });
+
+            if (targetConceptName) {
+                setSelectedRelationship({
+                    sourceConcept: targetConceptName,
+                    relationshipName: relName,
+                });
+                setSnackbarMsg(`Reversed direction: now pointing from ${targetConceptName} → ${currentSource}`);
+            }
         },
         []
     );
@@ -764,6 +849,15 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     onNodesChange={handleCustomNodesChange}
                     onEdgesChange={onEdgesChange}
                     onConnect={onConnect}
+                    onConnectStart={onConnectStart}
+                    onConnectEnd={onConnectEnd}
+                    connectionMode={ConnectionMode.Loose}
+                    connectionLineType={ConnectionLineType.Straight}
+                    connectionLineStyle={{
+                        stroke: isDark ? '#60a5fa' : '#3b82f6',
+                        strokeWidth: 2,
+                        strokeDasharray: '5,5',
+                    }}
                     onEdgesDelete={onEdgesDelete}
                     onNodeClick={(_event, node) => handleSelectConcept(node.id)}
                     onEdgeClick={(_event, edge) => {
@@ -1225,6 +1319,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 onAddRelationship={handleOpenAddRelationship}
                 onSaveRelationship={handleSaveRelationship}
                 onDeleteRelationship={handleDeleteRelationship}
+                onReverseRelationshipDirection={handleReverseRelationshipDirection}
             />
 
             {/* Concept Add / Edit Dialog */}

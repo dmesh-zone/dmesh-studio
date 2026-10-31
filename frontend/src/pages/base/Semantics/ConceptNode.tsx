@@ -159,12 +159,14 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
     };
 
     const handleStyle: React.CSSProperties = {
-        opacity: isHovered ? 0.75 : 0,
+        opacity: isHovered ? 0.85 : 0,
         width: 8,
         height: 8,
         border: 'none',
         background: '#3b82f6',
         pointerEvents: 'all',
+        cursor: 'crosshair',
+        zIndex: 10,
         transition: 'opacity 0.2s ease',
     };
 
@@ -268,25 +270,16 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 }}
             >
                 {/* Connection Handles */}
-                <Handle type="target" position={Position.Top} id="top" style={{ ...handleStyle, left: '50%' }} />
                 <Handle type="source" position={Position.Top} id="top" style={{ ...handleStyle, left: '50%' }} />
-                <Handle type="target" position={Position.Top} id="top-left" style={{ ...handleStyle, left: '30%' }} />
                 <Handle type="source" position={Position.Top} id="top-left" style={{ ...handleStyle, left: '30%' }} />
-                <Handle type="target" position={Position.Top} id="top-right" style={{ ...handleStyle, left: '70%' }} />
                 <Handle type="source" position={Position.Top} id="top-right" style={{ ...handleStyle, left: '70%' }} />
 
                 <Handle type="source" position={Position.Bottom} id="bottom" style={{ ...handleStyle, left: '50%' }} />
-                <Handle type="target" position={Position.Bottom} id="bottom" style={{ ...handleStyle, left: '50%' }} />
                 <Handle type="source" position={Position.Bottom} id="bottom-left" style={{ ...handleStyle, left: '30%' }} />
-                <Handle type="target" position={Position.Bottom} id="bottom-left" style={{ ...handleStyle, left: '30%' }} />
                 <Handle type="source" position={Position.Bottom} id="bottom-right" style={{ ...handleStyle, left: '70%' }} />
-                <Handle type="target" position={Position.Bottom} id="bottom-right" style={{ ...handleStyle, left: '70%' }} />
 
-                <Handle type="target" position={Position.Left} id="left" style={handleStyle} />
                 <Handle type="source" position={Position.Left} id="left" style={handleStyle} />
-
                 <Handle type="source" position={Position.Right} id="right" style={handleStyle} />
-                <Handle type="target" position={Position.Right} id="right" style={handleStyle} />
 
                 {/* 3D Isometric Blue Cube Icon & Concept Name with Description Tooltip */}
                 <Tooltip
@@ -440,15 +433,11 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
             }}
         >
             {/* Top connection handles */}
-            <Handle type="target" position={Position.Top} id="top" style={{ ...handleStyle, left: '50%' }} />
             <Handle type="source" position={Position.Top} id="top" style={{ ...handleStyle, left: '50%' }} />
-            <Handle type="target" position={Position.Top} id="top-left" style={{ ...handleStyle, left: '30%' }} />
             <Handle type="source" position={Position.Top} id="top-left" style={{ ...handleStyle, left: '30%' }} />
-            <Handle type="target" position={Position.Top} id="top-right" style={{ ...handleStyle, left: '70%' }} />
             <Handle type="source" position={Position.Top} id="top-right" style={{ ...handleStyle, left: '70%' }} />
 
-            {/* Left connection handles */}
-            <Handle type="target" position={Position.Left} id="left" style={handleStyle} />
+            {/* Left connection handle */}
             <Handle type="source" position={Position.Left} id="left" style={handleStyle} />
 
             {/* Header Banner */}
@@ -651,13 +640,13 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 )}
             </Box>
 
-            {/* Right connection handles */}
+            {/* Right connection handle */}
             <Handle type="source" position={Position.Right} id="right" style={handleStyle} />
-            <Handle type="target" position={Position.Right} id="right" style={handleStyle} />
 
             {/* Bottom connection handles */}
             <Handle type="source" position={Position.Bottom} id="bottom" style={{ ...handleStyle, left: '50%' }} />
-            <Handle type="target" position={Position.Bottom} id="bottom" style={{ ...handleStyle, left: '50%' }} />
+            <Handle type="source" position={Position.Bottom} id="bottom-left" style={{ ...handleStyle, left: '30%' }} />
+            <Handle type="source" position={Position.Bottom} id="bottom-right" style={{ ...handleStyle, left: '70%' }} />
         </Box>
     );
 });

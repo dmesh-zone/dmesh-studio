@@ -53,6 +53,7 @@ import {
     Layers as LayersIcon,
     AltRoute as RelationshipIcon,
     Save as SaveIcon,
+    SwapHoriz as SwapHorizIcon,
 } from '@mui/icons-material';
 import YAML from 'yaml';
 import { OssieOntology, OssieConcept, OssieRelationship, Multiplicity, toSnakeCase } from './types';
@@ -83,6 +84,7 @@ export interface OssieSidePanelProps {
         oldRelationshipName?: string
     ) => void;
     onDeleteRelationship?: (sourceConcept: string, relName: string) => void;
+    onReverseRelationshipDirection?: (sourceConcept: string, relName: string) => void;
 }
 
 const getMultiplicityColor = (multiplicity?: string): { bg: string; text: string; border: string } => {
@@ -129,6 +131,7 @@ interface RelationshipEditorViewProps {
         oldRelationshipName?: string
     ) => void;
     onDeleteRelationship?: (sourceConcept: string, relName: string) => void;
+    onReverseRelationshipDirection?: (sourceConcept: string, relName: string) => void;
 }
 
 const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
@@ -139,6 +142,7 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
     onSelectConcept,
     onSaveRelationship,
     onDeleteRelationship,
+    onReverseRelationshipDirection,
 }) => {
     const [name, setName] = useState(relationship.name);
     const [targetConcept, setTargetConcept] = useState(relationship.roles?.[0]?.concept || '');
@@ -215,19 +219,46 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
                     borderColor: isDark ? '#334155' : '#e2e8f0',
                 }}
             >
-                <Typography
-                    variant="caption"
-                    sx={{
-                        color: 'text.secondary',
-                        fontWeight: 600,
-                        display: 'block',
-                        mb: 1.5,
-                        textTransform: 'uppercase',
-                        letterSpacing: 0.5,
-                    }}
-                >
-                    Connector Preview
-                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                    <Typography
+                        variant="caption"
+                        sx={{
+                            color: 'text.secondary',
+                            fontWeight: 600,
+                            display: 'block',
+                            textTransform: 'uppercase',
+                            letterSpacing: 0.5,
+                        }}
+                    >
+                        Connector Preview
+                    </Typography>
+                    {onReverseRelationshipDirection && targetConcept && (
+                        <Tooltip title={`Reverse direction: point arrow from ${targetConcept} → ${sourceConcept}`}>
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<SwapHorizIcon sx={{ fontSize: '15px !important' }} />}
+                                onClick={() => onReverseRelationshipDirection(sourceConcept, relationship.name)}
+                                sx={{
+                                    py: 0.2,
+                                    px: 1,
+                                    fontSize: '0.68rem',
+                                    fontWeight: 600,
+                                    textTransform: 'none',
+                                    borderRadius: 1.5,
+                                    borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#bfdbfe',
+                                    color: isDark ? '#93c5fd' : '#2563eb',
+                                    '&:hover': {
+                                        borderColor: '#3b82f6',
+                                        bgcolor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff',
+                                    },
+                                }}
+                            >
+                                Reverse Direction
+                            </Button>
+                        </Tooltip>
+                    )}
+                </Box>
                 <Box
                     sx={{
                         display: 'flex',
@@ -443,6 +474,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     onAddRelationship,
     onSaveRelationship,
     onDeleteRelationship,
+    onReverseRelationshipDirection,
 }) => {
     const { mode } = useThemeContext();
     const isDark = mode === 'dark';
@@ -1472,6 +1504,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                             onSelectConcept={onSelectConcept}
                             onSaveRelationship={onSaveRelationship}
                             onDeleteRelationship={onDeleteRelationship}
+                            onReverseRelationshipDirection={onReverseRelationshipDirection}
                         />
                     </Box>
                 ) : (
