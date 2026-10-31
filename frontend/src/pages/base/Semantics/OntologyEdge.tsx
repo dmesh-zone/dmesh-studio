@@ -20,6 +20,8 @@ import {
     EdgeLabelRenderer,
     EdgeProps,
     getStraightPath,
+    useInternalNode,
+    InternalNode,
 } from '@xyflow/react';
 import { useThemeContext } from '../../../ThemeContext';
 
@@ -28,6 +30,86 @@ export interface OntologyEdgeData {
     sourceCardinality?: string;
     targetCardinality?: string;
     isExpandedView?: boolean;
+    verbalizes?: string[];
+    multiplicity?: string;
+}
+
+/**
+ * Calculates the exact point where a ray from the center of `node` towards `otherNode`
+ * intercepts the boundary of `node` (capsule in contracted view, rounded-card in expanded view).
+ */
+export function getNodeIntersection(
+    node: InternalNode,
+    otherNode: InternalNode,
+    isExpandedView = false
+): { x: number; y: number } {
+    const x = node.internals?.positionAbsolute?.x ?? 0;
+    const y = node.internals?.positionAbsolute?.y ?? 0;
+    const w = node.measured?.width || (isExpandedView ? 200 : 140);
+    const h = node.measured?.height || (isExpandedView ? 100 : 40);
+
+    const ox = otherNode.internals?.positionAbsolute?.x ?? 0;
+    const oy = otherNode.internals?.positionAbsolute?.y ?? 0;
+    const ow = otherNode.measured?.width || (isExpandedView ? 200 : 140);
+    const oh = otherNode.measured?.height || (isExpandedView ? 100 : 40);
+
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const ocx = ox + ow / 2;
+    const ocy = oy + oh / 2;
+
+    const dx = ocx - cx;
+    const dy = ocy - cy;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 1e-4) {
+        return { x: cx, y: cy };
+    }
+
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    // Corner radius of the node shape:
+    // Contracted view: capsule (pill) with r = h / 2.
+    // Expanded view: card with rounded corners r = 6.
+    const r = isExpandedView ? 6 : Math.min(w / 2, h / 2);
+
+    const absUx = Math.abs(ux);
+    const absUy = Math.abs(uy);
+    const signX = ux >= 0 ? 1 : -1;
+    const signY = uy >= 0 ? 1 : -1;
+    const halfW = w / 2;
+    const halfH = h / 2;
+    const innerCx = Math.max(0, halfW - r);
+    const innerCy = Math.max(0, halfH - r);
+
+    // 1. Check intersection with horizontal top/bottom flat edge
+    if (absUy > 1e-6) {
+        const tH = halfH / absUy;
+        const xH = tH * absUx;
+        if (xH <= innerCx) {
+            return { x: cx + signX * xH, y: cy + signY * halfH };
+        }
+    }
+
+    // 2. Check intersection with vertical left/right flat edge
+    if (absUx > 1e-6) {
+        const tV = halfW / absUx;
+        const yV = tV * absUy;
+        if (yV <= innerCy) {
+            return { x: cx + signX * halfW, y: cy + signY * yV };
+        }
+    }
+
+    // 3. Check intersection with corner arc (circle of radius r centered at innerCx, innerCy)
+    const B = absUx * innerCx + absUy * innerCy;
+    const D = innerCx * innerCx + innerCy * innerCy - r * r;
+    const disc = Math.max(0, B * B - D);
+    const t = B + Math.sqrt(disc);
+    return {
+        x: cx + signX * t * absUx,
+        y: cy + signY * t * absUy,
+    };
 }
 
 export const OntologyEdge = memo(({
@@ -46,32 +128,59 @@ export const OntologyEdge = memo(({
     const { mode } = useThemeContext();
     const isDark = mode === 'dark';
 
+    const sourceNode = useInternalNode(source);
+    const targetNode = useInternalNode(target);
+
+    const edgeData = data as OntologyEdgeData | undefined;
+    const isExpandedView = Boolean(edgeData?.isExpandedView);
+
     const isSelfLoop = source === target;
 
     let edgePath = '';
     let labelPositionX = 0;
     let labelPositionY = 0;
 
+    let sx = sourceX;
+    let sy = sourceY;
+    let tx = targetX;
+    let ty = targetY;
+
     if (isSelfLoop) {
-        // Render a smooth circular loop on the right side of the node
-        const loopWidth = 44;
-        const loopHeight = 24;
-        edgePath = `M ${sourceX} ${sourceY - 8} C ${sourceX + loopWidth} ${sourceY - loopHeight}, ${sourceX + loopWidth} ${sourceY + loopHeight}, ${sourceX + 2} ${sourceY + 8}`;
-        labelPositionX = sourceX + loopWidth + 10;
-        labelPositionY = sourceY;
+        const nodeW = sourceNode?.measured?.width || (isExpandedView ? 200 : 140);
+        const nodeX = sourceNode?.internals?.positionAbsolute?.x ?? sourceX;
+        const nodeY = sourceNode?.internals?.positionAbsolute?.y ?? sourceY;
+
+        // Loop curving above the top border of the node shape
+        const startX = nodeX + nodeW * 0.72;
+        const startY = nodeY;
+        const endX = nodeX + nodeW * 0.38;
+        const endY = nodeY;
+        const loopH = 26;
+
+        edgePath = `M ${startX} ${startY} C ${startX + 14} ${startY - loopH}, ${endX - 14} ${startY - loopH}, ${endX} ${endY}`;
+        labelPositionX = nodeX + nodeW * 0.55 + 24;
+        labelPositionY = nodeY - loopH - 4;
     } else {
+        if (sourceNode && targetNode) {
+            const sPt = getNodeIntersection(sourceNode, targetNode, isExpandedView);
+            const tPt = getNodeIntersection(targetNode, sourceNode, isExpandedView);
+            sx = sPt.x;
+            sy = sPt.y;
+            tx = tPt.x;
+            ty = tPt.y;
+        }
+
         const [straightPath, lx, ly] = getStraightPath({
-            sourceX,
-            sourceY,
-            targetX,
-            targetY,
+            sourceX: sx,
+            sourceY: sy,
+            targetX: tx,
+            targetY: ty,
         });
         edgePath = straightPath;
         labelPositionX = lx;
         labelPositionY = ly;
     }
 
-    const edgeData = data as OntologyEdgeData | undefined;
     const sourceCardinality = edgeData?.sourceCardinality;
     const targetCardinality = edgeData?.targetCardinality;
 
@@ -81,8 +190,8 @@ export const OntologyEdge = memo(({
     let targetCardY = 0;
 
     if (!isSelfLoop && (sourceCardinality || targetCardinality)) {
-        const dx = targetX - sourceX;
-        const dy = targetY - sourceY;
+        const dx = tx - sx;
+        const dy = ty - sy;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
@@ -91,11 +200,11 @@ export const OntologyEdge = memo(({
         const perpDist = 10;
         const endOffset = 24;
 
-        sourceCardX = sourceX + ux * endOffset + px * perpDist;
-        sourceCardY = sourceY + uy * endOffset + py * perpDist;
+        sourceCardX = sx + ux * endOffset + px * perpDist;
+        sourceCardY = sy + uy * endOffset + py * perpDist;
 
-        targetCardX = targetX - ux * endOffset + px * perpDist;
-        targetCardY = targetY - uy * endOffset + py * perpDist;
+        targetCardX = tx - ux * endOffset + px * perpDist;
+        targetCardY = ty - uy * endOffset + py * perpDist;
     }
 
     const defaultEdgeStyle: React.CSSProperties = {
@@ -112,9 +221,7 @@ export const OntologyEdge = memo(({
                     <div
                         style={{
                             position: 'absolute',
-                            transform: isSelfLoop
-                                ? `translate(0, -50%) translate(${labelPositionX}px, ${labelPositionY}px)`
-                                : `translate(-50%, -50%) translate(${labelPositionX}px, ${labelPositionY}px)`,
+                            transform: `translate(-50%, -50%) translate(${labelPositionX}px, ${labelPositionY}px)`,
                             fontSize: 11.5,
                             fontFamily: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
                             fontWeight: 500,
