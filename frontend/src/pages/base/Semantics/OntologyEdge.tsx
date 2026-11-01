@@ -220,8 +220,8 @@ export const OntologyEdge = memo(({
         const uy = dy / dist;
         const px = -uy;
         const py = ux;
-        const perpDist = 10;
-        const endOffset = 24;
+        const perpDist = 8;
+        const endOffset = 5;
 
         sourceCardX = sx + ux * endOffset + px * perpDist;
         sourceCardY = sy + uy * endOffset + py * perpDist;
@@ -237,10 +237,10 @@ export const OntologyEdge = memo(({
         const endX = nodeX + nodeW * 0.38;
         const endY = nodeY - 5;
 
-        sourceCardX = startX + 14;
-        sourceCardY = startY - 14;
-        targetCardX = endX - 14;
-        targetCardY = endY - 14;
+        sourceCardX = startX + 4;
+        sourceCardY = startY - 6;
+        targetCardX = endX - 4;
+        targetCardY = endY - 6;
     }
 
     const isSelected = Boolean(edgeData?.isSelected);
@@ -257,17 +257,16 @@ export const OntologyEdge = memo(({
         position: 'absolute',
         fontSize: 10,
         fontFamily: "'JetBrains Mono', monospace",
-        fontWeight: 700,
-        color: isDark ? '#93c5fd' : '#1d4ed8',
-        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.94)',
-        border: '1px solid',
-        borderColor: isDark ? 'rgba(59, 130, 246, 0.45)' : 'rgba(59, 130, 246, 0.35)',
-        borderRadius: '4px',
-        padding: '1px 4px',
+        fontWeight: 600,
+        color: isDark ? '#94a3b8' : '#64748b',
+        backgroundColor: isDark ? 'rgba(20, 20, 20, 0.75)' : 'rgba(255, 255, 255, 0.85)',
+        border: 'none',
+        borderRadius: '3px',
+        padding: '0 3px',
         lineHeight: 1.1,
         pointerEvents: 'none',
         userSelect: 'none',
-        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
+        boxShadow: 'none',
     };
 
     return (

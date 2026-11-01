@@ -290,9 +290,9 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
                             variant="caption"
                             sx={{
                                 fontFamily: "'JetBrains Mono', monospace",
-                                fontWeight: 700,
+                                fontWeight: 600,
                                 fontSize: '0.74rem',
-                                color: isDark ? '#93c5fd' : '#2563eb',
+                                color: isDark ? '#94a3b8' : '#64748b',
                             }}
                         >
                             ({multiplicity === 'OneToOne' ? '1' : 'N'})
@@ -315,9 +315,9 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
                             variant="caption"
                             sx={{
                                 fontFamily: "'JetBrains Mono', monospace",
-                                fontWeight: 700,
+                                fontWeight: 600,
                                 fontSize: '0.74rem',
-                                color: isDark ? '#c4b5fd' : '#7c3aed',
+                                color: isDark ? '#94a3b8' : '#64748b',
                             }}
                         >
                             (1)
@@ -1127,9 +1127,9 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                                     variant="caption"
                                                     sx={{
                                                         fontFamily: "'JetBrains Mono', monospace",
-                                                        fontWeight: 700,
+                                                        fontWeight: 600,
                                                         fontSize: '0.72rem',
-                                                        color: isDark ? '#c4b5fd' : '#7c3aed',
+                                                        color: isDark ? '#94a3b8' : '#64748b',
                                                     }}
                                                 >
                                                     ({relationship.multiplicity === 'OneToOne' ? '1' : 'N'})
@@ -1139,9 +1139,9 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                                     variant="caption"
                                                     sx={{
                                                         fontFamily: "'JetBrains Mono', monospace",
-                                                        fontWeight: 700,
+                                                        fontWeight: 600,
                                                         fontSize: '0.72rem',
-                                                        color: isDark ? '#93c5fd' : '#2563eb',
+                                                        color: isDark ? '#94a3b8' : '#64748b',
                                                     }}
                                                 >
                                                     (1)
