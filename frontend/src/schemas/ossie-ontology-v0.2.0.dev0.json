@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/apache/ossie/ontology/ontology.json",
+  "$comment": "sourced from https://github.com/apache/ossie/blob/5ebe400b393b837b3a8c8b2f22738b5e30eb05e5/ontology/ontology.json",
   "title": "Apache Ossie Ontology Metadata Specification",
   "description": "JSON Schema for validating Apache Ossie ontology definitions",
   "type": "object",
@@ -12,6 +13,7 @@
     },
     "name": {
       "type": "string",
+      "minLength": 1,
       "description": "Unique identifier for the ontology"
     },
     "description": {
@@ -19,8 +21,7 @@
       "description": "Human-readable description"
     },
     "ai_context": {
-      "type": ["string", "object"],
-      "description": "Additional context for AI tools"
+      "$ref": "ossie-core-schema-v0.2.0.dev0.json#/$defs/AIContext"
     },
     "requires": {
       "type": "array",
@@ -42,18 +43,24 @@
       "description": "Deprecated. Embedded ontology maps, accepted only so existing documents continue to validate; write mappings as standalone documents validated against ontology/mapping.json instead.",
       "deprecated": true,
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/OntologyMap"
       }
     },
     "prefixes": {
       "type": "object",
       "description": "Maps namespace prefixes to the IRIs they abbreviate, enabling QName expansion (e.g., 'foaf' -> 'http://xmlns.com/foaf/0.1/').",
       "additionalProperties": {
-        "type": "string"
+        "type": "string",
+        "minLength": 1,
+        "format": "iri"
       }
     }
   },
-  "required": ["version", "name", "ontology"],
+  "required": [
+    "version",
+    "name",
+    "ontology"
+  ],
   "additionalProperties": false,
   "$defs": {
     "OntologyComponent": {
@@ -62,6 +69,7 @@
       "properties": {
         "concept": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique name of the concept defined by this component"
         },
         "type": {
@@ -74,7 +82,8 @@
         "extends": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "description": "Indicates that this concept extends one or more other concepts"
         },
@@ -88,7 +97,8 @@
         "identify_by": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "description": "Names of relationships to use as the preferred identifier of this concept"
         },
@@ -108,14 +118,19 @@
         },
         "iri": {
           "type": "string",
+          "minLength": 1,
           "description": "Optional global identifier for this concept, expressed as a full IRI or as a QName (prefix:local) resolved against the ontology-level 'prefixes' map."
         }
       },
-      "required": ["concept", "type"],
+      "required": [
+        "concept",
+        "type"
+      ],
       "additionalProperties": false
     },
     "Expression": {
       "type": "string",
+      "minLength": 1,
       "description": "ANSI SQL expression"
     },
     "Relationship": {
@@ -124,6 +139,7 @@
       "properties": {
         "name": {
           "type": "string",
+          "minLength": 1,
           "description": "Name of the relationship"
         },
         "description": {
@@ -157,22 +173,110 @@
         "verbalizes": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "description": "Natural language expressions that verbalize this relationship"
         },
         "iri": {
           "type": "string",
+          "minLength": 1,
           "description": "Optional global identifier for this relationship, expressed as a full IRI or as a QName (prefix:local) resolved against the ontology-level 'prefixes' map."
         }
       },
-      "required": ["name", "verbalizes"],
+      "required": [
+        "name",
+        "verbalizes"
+      ],
+      "additionalProperties": false
+    },
+    "ConceptMapping": {
+      "type": "object",
+      "description": "Mappings from logical model constructs to some ontology component",
+      "properties": {
+        "concept": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the concept whose part of the ontology we are mapping to"
+        },
+        "object_mappings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ObjectMapping"
+          },
+          "description": "Mappings from logical constructs that populate the concept in this component. Valid only when the concept is an entity type"
+        },
+        "link_mappings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/LinkMapping"
+          },
+          "description": "Mappings from logical model relationships to ontology relationships pertaining to the mapped concept"
+        }
+      },
+      "required": [
+        "concept"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "object_mappings"
+          ]
+        },
+        {
+          "required": [
+            "link_mappings"
+          ]
+        }
+      ],
       "additionalProperties": false
     },
     "ConceptType": {
       "type": "string",
-      "enum": ["EntityType", "ValueType"],
+      "enum": [
+        "EntityType",
+        "ValueType"
+      ],
       "description": "A concept is either an entity type or a value type"
+    },
+    "ReferentMapping": {
+      "type": "object",
+      "description": "Mapping from logical model constructs to a relationship used to references some entity type in the ontology",
+      "properties": {
+        "relationship": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of referent relationship"
+        },
+        "expression": {
+          "$ref": "#/$defs/Expression"
+        },
+        "referent_mappings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ReferentMapping"
+          }
+        }
+      },
+      "required": [
+        "relationship"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "expression"
+          ]
+        },
+        {
+          "required": [
+            "referent_mappings"
+          ]
+        }
+      ],
+      "additionalProperties": false
     },
     "Role": {
       "type": "object",
@@ -180,20 +284,117 @@
       "properties": {
         "concept": {
           "type": "string",
+          "minLength": 1,
           "description": "Name of the concept playing this role"
         },
         "name": {
           "type": "string",
+          "minLength": 1,
           "description": "Optional name of this role, used when the same concept plays multiple roles in the same relationship"
         }
       },
-      "required": ["concept"],
+      "required": [
+        "concept"
+      ],
+      "additionalProperties": false
+    },
+    "ObjectMapping": {
+      "type": "object",
+      "description": "Pattern of logical-level expressions for identifying objects of some concept using the values in one or more fields",
+      "properties": {
+        "concept": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the concept whose objects we are mapping to"
+        },
+        "referent_mappings": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ReferentMapping"
+          },
+          "description": "Maps logical-model constructs to referent relationships of this entity type"
+        },
+        "expression": {
+          "$ref": "#/$defs/Expression"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "expression"
+          ]
+        },
+        {
+          "required": [
+            "referent_mappings"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "LinkMapping": {
+      "type": "object",
+      "description": "Mapping from logical schema to the links of relationships in the ontology",
+      "properties": {
+        "relationship": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of relationship being populated by this mapping node"
+        },
+        "object_mapping": {
+          "$ref": "#/$defs/ObjectMapping"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LinkMapping"
+          },
+          "description": "Relationship maps at the next level in this hierarchy"
+        }
+      },
+      "required": [
+        "object_mapping"
+      ],
       "additionalProperties": false
     },
     "Multiplicity": {
       "type": "string",
-      "enum": ["ManyToOne", "OneToOne"],
+      "enum": [
+        "ManyToOne",
+        "OneToOne"
+      ],
       "description": "Relationship multiplicity"
+    },
+    "OntologyMap": {
+      "type": "object",
+      "description": "Map from the constructs of some logical model to some ontology",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of this ontology map"
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of this ontology map"
+        },
+        "semantic_model": {
+          "$ref": "ossie-core-schema-v0.2.0.dev0.json"
+        },
+        "concept_mappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConceptMapping"
+          },
+          "description": "Maps logical model constructs to some concept and its relationships in the ontology"
+        }
+      },
+      "required": [
+        "semantic_model",
+        "concept_mappings"
+      ],
+      "additionalProperties": false
     }
   }
 }
