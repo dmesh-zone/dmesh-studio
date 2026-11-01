@@ -83,7 +83,7 @@ export const ModelSaveDialog: React.FC<ModelSaveDialogProps> = ({
                     <SaveAsIcon sx={{ color: '#3b82f6' }} />
                 )}
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                    {isNew ? 'Create New Semantic Model' : 'Save Semantic Model As'}
+                    {isNew ? 'Create New Semantic Model' : 'Save Semantic Model As (Clone)'}
                 </Typography>
             </DialogTitle>
 
@@ -110,7 +110,7 @@ export const ModelSaveDialog: React.FC<ModelSaveDialogProps> = ({
                         setError(null);
                     }}
                     placeholder="e.g. RetailOntology"
-                    helperText="Stored in localStorage by name"
+                    helperText={isNew ? 'Stored in localStorage by name' : 'Clone current model under a new name'}
                     sx={{ mb: 2 }}
                 />
 
@@ -139,7 +139,7 @@ export const ModelSaveDialog: React.FC<ModelSaveDialogProps> = ({
                         '&:hover': { bgcolor: '#2563eb' },
                     }}
                 >
-                    {isNew ? 'Create Model' : 'Save Model'}
+                    {isNew ? 'Create Model' : 'Save As'}
                 </Button>
             </DialogActions>
         </Dialog>

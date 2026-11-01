@@ -61,6 +61,7 @@ import {
     UnfoldMore as UnfoldMoreIcon,
     UnfoldLess as UnfoldLessIcon,
     KeyboardArrowDown as KeyboardArrowDownIcon,
+    Save as SaveIcon,
     SaveAs as SaveAsIcon,
     AddBox as AddBoxIcon,
     Check as CheckIcon,
@@ -807,6 +808,25 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         [currentModelName, applyModel]
     );
 
+    // Save current model in place
+    const handleSaveModel = useCallback(() => {
+        saveSemanticModel(currentModelName, ontologyModel, nodePositions);
+        setSavedModelNames(getSavedModelNames());
+        setSnackbarMsg(`Model "${currentModelName}" saved successfully`);
+    }, [currentModelName, ontologyModel, nodePositions]);
+
+    // Keyboard shortcut for saving (Ctrl+S / Cmd+S)
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+                e.preventDefault();
+                handleSaveModel();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [handleSaveModel]);
+
     // Save current model under a new name ("Save As...")
     const handleSaveModelAs = useCallback(
         (newName: string, description?: string) => {
@@ -1093,6 +1113,25 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 <MenuItem
                                     onClick={() => {
                                         setModelMenuAnchor(null);
+                                        handleSaveModel();
+                                    }}
+                                    sx={{ gap: 1.5, py: 0.8, px: 2 }}
+                                >
+                                    <ListItemIcon sx={{ minWidth: 'auto', color: '#3b82f6' }}>
+                                        <SaveIcon sx={{ fontSize: 18 }} />
+                                    </ListItemIcon>
+                                    <ListItemText
+                                        primary={
+                                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                                                Save Model
+                                            </Typography>
+                                        }
+                                    />
+                                </MenuItem>
+
+                                <MenuItem
+                                    onClick={() => {
+                                        setModelMenuAnchor(null);
                                         setIsNewModelDialog(false);
                                         setSaveDialogOpen(true);
                                     }}
@@ -1104,7 +1143,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                     <ListItemText
                                         primary={
                                             <Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>
-                                                Save Model As...
+                                                Save Model As... (Clone)
                                             </Typography>
                                         }
                                     />
@@ -1193,8 +1232,27 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 </Button>
                             </Tooltip>
 
-                            {/* Save Model As Button */}
-                            <Tooltip title="Save current model under a new name">
+                            {/* Save Model Button (In-Place) */}
+                            <Tooltip title={`Save changes in place to "${currentModelName}" (⌘S / Ctrl+S)`}>
+                                <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<SaveIcon sx={{ color: '#3b82f6' }} />}
+                                    onClick={handleSaveModel}
+                                    sx={{
+                                        textTransform: 'none',
+                                        fontSize: '0.78rem',
+                                        borderColor: isDark ? '#444444' : '#cbd5e1',
+                                        color: isDark ? '#ffffff' : '#334155',
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    Save
+                                </Button>
+                            </Tooltip>
+
+                            {/* Save Model As Button (Clone) */}
+                            <Tooltip title="Clone or save current model under a new name">
                                 <Button
                                     size="small"
                                     variant="outlined"
@@ -1211,7 +1269,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                         fontWeight: 600,
                                     }}
                                 >
-                                    Save As
+                                    Save As...
                                 </Button>
                             </Tooltip>
 
@@ -1408,7 +1466,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             <ModelSaveDialog
                 open={saveDialogOpen}
                 isNew={isNewModelDialog}
-                initialName={isNewModelDialog ? 'NewOntology' : currentModelName}
+                initialName={isNewModelDialog ? 'NewOntology' : `${currentModelName}_Copy`}
                 existingNames={savedModelNames}
                 onClose={() => setSaveDialogOpen(false)}
                 onSave={(name, desc) => {
