@@ -30,6 +30,14 @@ export const BUILT_IN_CONCEPTS = [
 
 export type BuiltInConcept = typeof BUILT_IN_CONCEPTS[number];
 
+export interface OssieAIContextObject {
+    instructions?: string;
+    synonyms?: string[];
+    examples?: string[];
+}
+
+export type OssieAIContext = string | OssieAIContextObject;
+
 export interface OssieRole {
     concept: string;
     name?: string;
@@ -51,6 +59,7 @@ export interface OssieConcept {
     concept: string;
     type: ConceptType;
     description?: string;
+    ai_context?: OssieAIContext;
     extends?: string[];
     derived_by?: string[];
     identify_by?: string[];
@@ -75,7 +84,7 @@ export interface OssieOntology {
     version: string;
     name: string;
     description?: string;
-    ai_context?: unknown;
+    ai_context?: OssieAIContext;
     requires?: string[];
     ontology: OssieConcept[];
     prefixes?: Record<string, string>;
@@ -145,6 +154,10 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
             type: 'EntityType',
             description: DEFAULT_CONCEPT_DESCRIPTIONS.Product,
             identify_by: ['sku'],
+            ai_context: {
+                instructions: 'Commercial merchandise or service item available for purchase in the product catalog with an active stock keeping unit.',
+                synonyms: ['Item', 'Merchandise', 'Catalog Item'],
+            },
             relationships: [
                 {
                     name: 'sku',
@@ -379,6 +392,21 @@ export function sanitizeOssieOntology(ontology: OssieOntology): OssieOntology {
             };
             const desc = c.description || DEFAULT_CONCEPT_DESCRIPTIONS[c.concept] || DEFAULT_CONCEPT_DESCRIPTIONS[conceptId];
             if (desc) comp.description = desc;
+            if (c.ai_context) {
+                if (typeof c.ai_context === 'string') {
+                    if (c.ai_context.trim()) comp.ai_context = c.ai_context.trim();
+                } else if (typeof c.ai_context === 'object' && c.ai_context !== null) {
+                    const ai = c.ai_context as OssieAIContextObject;
+                    const cleanedAi: OssieAIContextObject = {};
+                    if (ai.instructions && ai.instructions.trim()) cleanedAi.instructions = ai.instructions.trim();
+                    if (Array.isArray(ai.synonyms) && ai.synonyms.length > 0) {
+                        const cleanedSynonyms = ai.synonyms.map((s) => s.trim()).filter(Boolean);
+                        if (cleanedSynonyms.length > 0) cleanedAi.synonyms = cleanedSynonyms;
+                    }
+                    if (Array.isArray(ai.examples) && ai.examples.length > 0) cleanedAi.examples = ai.examples;
+                    if (Object.keys(cleanedAi).length > 0) comp.ai_context = cleanedAi;
+                }
+            }
             if (c.extends && c.extends.length > 0) comp.extends = c.extends;
             if (c.identify_by && c.identify_by.length > 0) comp.identify_by = c.identify_by;
             if (c.derived_by && c.derived_by.length > 0) comp.derived_by = c.derived_by;

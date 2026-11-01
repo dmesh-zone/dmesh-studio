@@ -34,6 +34,8 @@ import {
     Select,
     MenuItem,
     Alert,
+    FormControlLabel,
+    Checkbox,
 } from '@mui/material';
 import {
     Close as CloseIcon,
@@ -54,9 +56,19 @@ import {
     AltRoute as RelationshipIcon,
     Save as SaveIcon,
     SwapHoriz as SwapHorizIcon,
+    DataObject as DataObjectIcon,
 } from '@mui/icons-material';
 import YAML from 'yaml';
-import { OssieOntology, OssieConcept, OssieRelationship, Multiplicity, toSnakeCase } from './types';
+import {
+    OssieOntology,
+    OssieConcept,
+    OssieRelationship,
+    Multiplicity,
+    toSnakeCase,
+    BUILT_IN_CONCEPTS,
+    OssieAIContextObject,
+    ConceptType,
+} from './types';
 import InteractiveYaml from '../../../InteractiveYaml';
 import { useThemeContext } from '../../../ThemeContext';
 import { IsometricCubeIcon } from './ConceptNode';
@@ -77,6 +89,7 @@ export interface OssieSidePanelProps {
     onSelectConcept: (conceptName: string | null) => void;
     onSelectRelationship?: (info: SelectedRelationshipInfo | null) => void;
     onEditConcept?: (concept: OssieConcept) => void;
+    onSaveConcept?: (concept: OssieConcept, oldConceptName?: string) => void;
     onAddRelationship?: (conceptName: string) => void;
     onSaveRelationship?: (
         sourceConcept: string,
@@ -460,6 +473,1233 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
     );
 };
 
+interface ConceptEditorViewProps {
+    concept: OssieConcept;
+    model: OssieOntology;
+    availableConcepts?: string[];
+    isDark: boolean;
+    onSelectConcept: (conceptName: string | null) => void;
+    onSelectRelationship?: (info: SelectedRelationshipInfo | null) => void;
+    onSaveConcept?: (concept: OssieConcept, oldConceptName?: string) => void;
+    onAddRelationship?: (conceptName: string) => void;
+    onDeleteRelationship?: (sourceConcept: string, relName: string) => void;
+}
+
+interface LocalPropertyItem {
+    id: string;
+    name: string;
+    type: string;
+    isIdentifier: boolean;
+    description: string;
+}
+
+const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
+    concept,
+    model,
+    isDark,
+    onSelectConcept,
+    onSelectRelationship,
+    onSaveConcept,
+    onAddRelationship,
+    onDeleteRelationship,
+}) => {
+    const [name, setName] = useState(concept.concept);
+    const [id, setId] = useState(concept.id || toSnakeCase(concept.concept));
+    const [description, setDescription] = useState(concept.description || '');
+    const [conceptType] = useState<ConceptType>(concept.type || 'EntityType');
+
+    const [properties, setProperties] = useState<LocalPropertyItem[]>([]);
+    const [instructions, setInstructions] = useState('');
+    const [synonyms, setSynonyms] = useState<string[]>([]);
+    const [newSynonym, setNewSynonym] = useState('');
+
+    const [isAddingProp, setIsAddingProp] = useState(false);
+    const [newProp, setNewProp] = useState<{ name: string; type: string; isIdentifier: boolean; description: string }>({
+        name: '',
+        type: 'String',
+        isIdentifier: false,
+        description: '',
+    });
+
+    const [editingPropId, setEditingPropId] = useState<string | null>(null);
+    const [editPropDraft, setEditPropDraft] = useState<{ name: string; type: string; isIdentifier: boolean; description: string }>({
+        name: '',
+        type: 'String',
+        isIdentifier: false,
+        description: '',
+    });
+
+    const [error, setError] = useState<string | null>(null);
+    const [savedSuccess, setSavedSuccess] = useState(false);
+
+    // Compute entity names set (nodes that are actual entities on the canvas)
+    const entityNamesSet = useMemo(() => {
+        return new Set(
+            (model.ontology || [])
+                .filter((c) => c.type !== 'ValueType')
+                .map((c) => c.concept)
+        );
+    }, [model.ontology]);
+
+    // Available ValueTypes for properties dropdown
+    const valueTypeOptions = useMemo(() => {
+        const builtin: string[] = [...BUILT_IN_CONCEPTS];
+        const customVT = (model.ontology || [])
+            .filter((c) => c.type === 'ValueType')
+            .map((c) => c.concept);
+        return Array.from(new Set([...builtin, ...customVT]));
+    }, [model.ontology]);
+
+    // Reset local state when selected concept changes
+    useEffect(() => {
+        setName(concept.concept);
+        setId(concept.id || toSnakeCase(concept.concept));
+        setDescription(concept.description || '');
+
+        const entityNames = new Set(
+            (model.ontology || [])
+                .filter((c) => c.type !== 'ValueType')
+                .map((c) => c.concept)
+        );
+
+        const loadedProps: LocalPropertyItem[] = (concept.relationships || [])
+            .filter((r) => {
+                const target = r.roles?.[0]?.concept;
+                return !target || !entityNames.has(target);
+            })
+            .map((r, idx) => ({
+                id: `prop_${idx}_${r.name}`,
+                name: r.name,
+                type: r.roles?.[0]?.concept || 'String',
+                isIdentifier: Boolean(concept.identify_by?.includes(r.name)),
+                description: r.description || '',
+            }));
+        setProperties(loadedProps);
+
+        if (typeof concept.ai_context === 'string') {
+            setInstructions(concept.ai_context);
+            setSynonyms([]);
+        } else if (concept.ai_context && typeof concept.ai_context === 'object') {
+            const ai = concept.ai_context as OssieAIContextObject;
+            setInstructions(ai.instructions || '');
+            setSynonyms(Array.isArray(ai.synonyms) ? [...ai.synonyms] : []);
+        } else {
+            setInstructions('');
+            setSynonyms([]);
+        }
+
+        setNewSynonym('');
+        setIsAddingProp(false);
+        setEditingPropId(null);
+        setError(null);
+        setSavedSuccess(false);
+    }, [concept, model.ontology]);
+
+    // Incoming relationships where target concept is concept.concept
+    const incomingRelationships = useMemo(() => {
+        const results: Array<{ sourceConcept: string; relationship: OssieRelationship }> = [];
+        for (const c of model.ontology || []) {
+            if (c.concept === concept.concept) continue;
+            for (const rel of c.relationships || []) {
+                if (
+                    rel.roles?.some(
+                        (role) => role.concept === concept.concept || (concept.id && role.concept === concept.id)
+                    )
+                ) {
+                    results.push({
+                        sourceConcept: c.concept,
+                        relationship: rel,
+                    });
+                }
+            }
+        }
+        return results;
+    }, [model.ontology, concept]);
+
+    // Outgoing relationships where target is another Entity
+    const outgoingRelationships = useMemo(() => {
+        return (concept.relationships || []).filter((r) => {
+            const target = r.roles?.[0]?.concept;
+            return target && entityNamesSet.has(target);
+        });
+    }, [concept.relationships, entityNamesSet]);
+
+    const handleNameChange = (val: string) => {
+        setName(val);
+        setSavedSuccess(false);
+        if (!id || id === toSnakeCase(name)) {
+            setId(toSnakeCase(val));
+        }
+    };
+
+    // Property handlers
+    const handleAddProperty = () => {
+        const trimmedName = newProp.name.trim();
+        if (!trimmedName) {
+            setError('Property name is required.');
+            return;
+        }
+        if (properties.some((p) => p.name.toLowerCase() === trimmedName.toLowerCase())) {
+            setError(`Property "${trimmedName}" already exists on this concept.`);
+            return;
+        }
+        setError(null);
+        setProperties((prev) => [
+            ...prev,
+            {
+                id: `prop_${Date.now()}_${trimmedName}`,
+                name: trimmedName,
+                type: newProp.type.trim() || 'String',
+                isIdentifier: newProp.isIdentifier,
+                description: newProp.description.trim(),
+            },
+        ]);
+        setNewProp({ name: '', type: 'String', isIdentifier: false, description: '' });
+        setIsAddingProp(false);
+        setSavedSuccess(false);
+    };
+
+    const handleStartEditProp = (p: LocalPropertyItem) => {
+        setEditingPropId(p.id);
+        setEditPropDraft({
+            name: p.name,
+            type: p.type,
+            isIdentifier: p.isIdentifier,
+            description: p.description,
+        });
+        setError(null);
+    };
+
+    const handleSaveEditProp = (propId: string) => {
+        const trimmedName = editPropDraft.name.trim();
+        if (!trimmedName) {
+            setError('Property name cannot be empty.');
+            return;
+        }
+        if (properties.some((p) => p.id !== propId && p.name.toLowerCase() === trimmedName.toLowerCase())) {
+            setError(`Another property with name "${trimmedName}" already exists.`);
+            return;
+        }
+        setError(null);
+        setProperties((prev) =>
+            prev.map((p) =>
+                p.id === propId
+                    ? {
+                          ...p,
+                          name: trimmedName,
+                          type: editPropDraft.type.trim() || 'String',
+                          isIdentifier: editPropDraft.isIdentifier,
+                          description: editPropDraft.description.trim(),
+                      }
+                    : p
+            )
+        );
+        setEditingPropId(null);
+        setSavedSuccess(false);
+    };
+
+    const handleDeleteProp = (propId: string) => {
+        setProperties((prev) => prev.filter((p) => p.id !== propId));
+        if (editingPropId === propId) {
+            setEditingPropId(null);
+        }
+        setSavedSuccess(false);
+    };
+
+    // AI Context synonym handlers
+    const handleAddSynonym = () => {
+        const trimmed = newSynonym.trim();
+        if (!trimmed) return;
+        if (synonyms.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+            setNewSynonym('');
+            return;
+        }
+        setSynonyms((prev) => [...prev, trimmed]);
+        setNewSynonym('');
+        setSavedSuccess(false);
+    };
+
+    const handleDeleteSynonym = (synToRemove: string) => {
+        setSynonyms((prev) => prev.filter((s) => s !== synToRemove));
+        setSavedSuccess(false);
+    };
+
+    // Save concept
+    const handleSave = () => {
+        const trimmedName = name.trim();
+        if (!trimmedName) {
+            setError('Concept name is required.');
+            return;
+        }
+        setError(null);
+
+        // Convert properties into OssieRelationship objects
+        const propertyRelationships: OssieRelationship[] = properties.map((p) => {
+            const existing = (concept.relationships || []).find((r) => r.name === p.name);
+            return {
+                name: p.name,
+                roles: [{ concept: p.type }],
+                verbalizes:
+                    existing?.verbalizes && existing.verbalizes.length > 0
+                        ? existing.verbalizes
+                        : [`{${trimmedName}} has ${p.name.replace(/_/g, ' ')} {${p.type}}`],
+                multiplicity: p.isIdentifier ? 'OneToOne' : existing?.multiplicity || 'ManyToOne',
+                ...(p.description.trim() ? { description: p.description.trim() } : {}),
+            };
+        });
+
+        const identifyBy = properties.filter((p) => p.isIdentifier).map((p) => p.name);
+
+        const aiContextObj: OssieAIContextObject = {};
+        if (instructions.trim()) {
+            aiContextObj.instructions = instructions.trim();
+        }
+        if (synonyms.length > 0) {
+            aiContextObj.synonyms = synonyms;
+        }
+        const hasAiContext = Object.keys(aiContextObj).length > 0;
+
+        const updatedConcept: OssieConcept = {
+            ...concept,
+            concept: trimmedName,
+            id: id.trim() || toSnakeCase(trimmedName),
+            type: conceptType,
+            description: description.trim() || undefined,
+            identify_by: identifyBy.length > 0 ? identifyBy : undefined,
+            ai_context: hasAiContext ? aiContextObj : undefined,
+            relationships: [...propertyRelationships, ...outgoingRelationships],
+        };
+
+        onSaveConcept?.(updatedConcept, concept.concept);
+        setSavedSuccess(true);
+        setTimeout(() => setSavedSuccess(false), 3000);
+    };
+
+    return (
+        <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+            {/* Heading Section 1: Fundamentals */}
+            <Paper
+                elevation={0}
+                sx={{
+                    p: 2,
+                    borderRadius: 2.5,
+                    bgcolor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f8fafc',
+                    border: '1px solid',
+                    borderColor: isDark ? '#334155' : '#e2e8f0',
+                }}
+            >
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <LayersIcon sx={{ fontSize: 18, color: '#3b82f6' }} />
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                            Fundamentals
+                        </Typography>
+                    </Box>
+                    <Chip
+                        size="small"
+                        label={conceptType}
+                        sx={{
+                            fontWeight: 700,
+                            fontSize: '0.72rem',
+                            bgcolor:
+                                conceptType === 'ValueType'
+                                    ? isDark
+                                        ? 'rgba(139, 92, 246, 0.2)'
+                                        : '#ede9fe'
+                                    : isDark
+                                    ? 'rgba(59, 130, 246, 0.2)'
+                                    : '#dbeafe',
+                            color:
+                                conceptType === 'ValueType'
+                                    ? isDark
+                                        ? '#c4b5fd'
+                                        : '#7c3aed'
+                                    : isDark
+                                    ? '#93c5fd'
+                                    : '#1d4ed8',
+                            border: '1px solid',
+                            borderColor:
+                                conceptType === 'ValueType'
+                                    ? isDark
+                                        ? 'rgba(139, 92, 246, 0.3)'
+                                        : '#ddd6fe'
+                                    : isDark
+                                    ? 'rgba(59, 130, 246, 0.3)'
+                                    : '#bfdbfe',
+                        }}
+                    />
+                </Box>
+
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.8 }}>
+                    <TextField
+                        label="Name"
+                        size="small"
+                        value={name}
+                        onChange={(e) => handleNameChange(e.target.value)}
+                        fullWidth
+                        required
+                        helperText={
+                            <Typography
+                                component="span"
+                                variant="caption"
+                                sx={{
+                                    fontFamily: "'JetBrains Mono', monospace",
+                                    color: isDark ? '#94a3b8' : '#64748b',
+                                    fontSize: '0.72rem',
+                                    display: 'block',
+                                    mt: 0.2,
+                                }}
+                            >
+                                id: {id || toSnakeCase(name)}
+                            </Typography>
+                        }
+                        sx={{
+                            '& .MuiInputBase-input': {
+                                fontSize: '0.9rem',
+                                fontWeight: 600,
+                            },
+                        }}
+                    />
+
+                    <TextField
+                        label="Description"
+                        size="small"
+                        value={description}
+                        onChange={(e) => {
+                            setDescription(e.target.value);
+                            setSavedSuccess(false);
+                        }}
+                        multiline
+                        minRows={2}
+                        maxRows={4}
+                        fullWidth
+                        placeholder="Business description and conceptual purpose..."
+                        sx={{
+                            '& .MuiInputBase-input': {
+                                fontSize: '0.84rem',
+                                lineHeight: 1.45,
+                            },
+                        }}
+                    />
+                </Box>
+            </Paper>
+
+            {/* Heading Section 2: Properties */}
+            <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <DataObjectIcon sx={{ fontSize: 18, color: '#10b981' }} />
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                            Properties ({properties.length})
+                        </Typography>
+                    </Box>
+                    {!isAddingProp && (
+                        <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<AddIcon sx={{ fontSize: 14 }} />}
+                            onClick={() => {
+                                setIsAddingProp(true);
+                                setEditingPropId(null);
+                                setError(null);
+                            }}
+                            sx={{
+                                fontSize: '0.72rem',
+                                textTransform: 'none',
+                                py: 0.3,
+                                px: 1,
+                                color: '#10b981',
+                                borderColor: isDark ? 'rgba(16, 185, 129, 0.4)' : '#a7f3d0',
+                                fontWeight: 600,
+                                '&:hover': {
+                                    borderColor: '#10b981',
+                                    bgcolor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5',
+                                },
+                            }}
+                        >
+                            Add Property
+                        </Button>
+                    )}
+                </Box>
+
+                {/* Form to Add New Property */}
+                {isAddingProp && (
+                    <Paper
+                        elevation={0}
+                        sx={{
+                            p: 2,
+                            mb: 1.5,
+                            borderRadius: 2,
+                            border: '1.5px dashed #10b981',
+                            bgcolor: isDark ? 'rgba(16, 185, 129, 0.05)' : '#f0fdf4',
+                        }}
+                    >
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.82rem', mb: 1.5, color: '#10b981' }}>
+                            Add New Property
+                        </Typography>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+                                <TextField
+                                    label="Property Name"
+                                    size="small"
+                                    value={newProp.name}
+                                    onChange={(e) => setNewProp((p) => ({ ...p, name: e.target.value }))}
+                                    placeholder="e.g. sku, price, nr"
+                                    sx={{ flexGrow: 1, minWidth: 160 }}
+                                    autoFocus
+                                />
+                                <FormControl size="small" sx={{ minWidth: 140 }}>
+                                    <InputLabel>Type</InputLabel>
+                                    <Select
+                                        value={newProp.type}
+                                        label="Type"
+                                        onChange={(e) => setNewProp((p) => ({ ...p, type: e.target.value }))}
+                                    >
+                                        {valueTypeOptions.map((vt) => (
+                                            <MenuItem key={vt} value={vt}>
+                                                {vt}
+                                            </MenuItem>
+                                        ))}
+                                    </Select>
+                                </FormControl>
+                            </Box>
+
+                            <FormControlLabel
+                                control={
+                                    <Checkbox
+                                        checked={newProp.isIdentifier}
+                                        onChange={(e) => setNewProp((p) => ({ ...p, isIdentifier: e.target.checked }))}
+                                        size="small"
+                                        sx={{ color: '#f59e0b', '&.Mui-checked': { color: '#f59e0b' } }}
+                                    />
+                                }
+                                label={
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                        <KeyIcon sx={{ fontSize: 14, color: '#f59e0b' }} />
+                                        <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                                            Key Identifier (`identify_by` / Primary Key)
+                                        </Typography>
+                                    </Box>
+                                }
+                            />
+
+                            <TextField
+                                label="Description (optional)"
+                                size="small"
+                                value={newProp.description}
+                                onChange={(e) => setNewProp((p) => ({ ...p, description: e.target.value }))}
+                                fullWidth
+                                placeholder="Attribute business definition..."
+                            />
+
+                            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 0.5 }}>
+                                <Button
+                                    size="small"
+                                    onClick={() => {
+                                        setIsAddingProp(false);
+                                        setNewProp({ name: '', type: 'String', isIdentifier: false, description: '' });
+                                    }}
+                                    sx={{ textTransform: 'none', color: 'text.secondary' }}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    size="small"
+                                    variant="contained"
+                                    onClick={handleAddProperty}
+                                    sx={{
+                                        textTransform: 'none',
+                                        fontWeight: 600,
+                                        bgcolor: '#10b981',
+                                        '&:hover': { bgcolor: '#059669' },
+                                    }}
+                                >
+                                    Add Property
+                                </Button>
+                            </Box>
+                        </Box>
+                    </Paper>
+                )}
+
+                {/* Properties List */}
+                {properties.length === 0 && !isAddingProp ? (
+                    <Box
+                        sx={{
+                            p: 2,
+                            textAlign: 'center',
+                            borderRadius: 2,
+                            bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#f8fafc',
+                            border: '1px dashed',
+                            borderColor: isDark ? '#334155' : '#cbd5e1',
+                        }}
+                    >
+                        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                            No properties or ValueType attributes defined yet. Click "Add Property" to create one.
+                        </Typography>
+                    </Box>
+                ) : (
+                    <Paper
+                        elevation={0}
+                        sx={{
+                            borderRadius: 2,
+                            border: '1px solid',
+                            borderColor: isDark ? '#334155' : '#e2e8f0',
+                            overflow: 'hidden',
+                            bgcolor: isDark ? '#1e293b' : '#ffffff',
+                        }}
+                    >
+                        {properties.map((prop, idx) => {
+                            const isEditingThis = editingPropId === prop.id;
+                            const typeColors = getTypeColor(prop.type);
+
+                            if (isEditingThis) {
+                                return (
+                                    <Box
+                                        key={prop.id}
+                                        sx={{
+                                            p: 2,
+                                            bgcolor: isDark ? 'rgba(59, 130, 246, 0.08)' : '#eff6ff',
+                                            borderBottom:
+                                                idx < properties.length - 1 ? '1px solid' : 'none',
+                                            borderColor: isDark ? '#334155' : '#bfdbfe',
+                                        }}
+                                    >
+                                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#3b82f6', mb: 1, display: 'block' }}>
+                                            Editing Property
+                                        </Typography>
+                                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                                            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+                                                <TextField
+                                                    label="Property Name"
+                                                    size="small"
+                                                    value={editPropDraft.name}
+                                                    onChange={(e) => setEditPropDraft((d) => ({ ...d, name: e.target.value }))}
+                                                    sx={{ flexGrow: 1, minWidth: 140 }}
+                                                />
+                                                <FormControl size="small" sx={{ minWidth: 140 }}>
+                                                    <InputLabel>Type</InputLabel>
+                                                    <Select
+                                                        value={editPropDraft.type}
+                                                        label="Type"
+                                                        onChange={(e) => setEditPropDraft((d) => ({ ...d, type: e.target.value }))}
+                                                    >
+                                                        {valueTypeOptions.map((vt) => (
+                                                            <MenuItem key={vt} value={vt}>
+                                                                {vt}
+                                                            </MenuItem>
+                                                        ))}
+                                                    </Select>
+                                                </FormControl>
+                                            </Box>
+                                            <FormControlLabel
+                                                control={
+                                                    <Checkbox
+                                                        checked={editPropDraft.isIdentifier}
+                                                        onChange={(e) => setEditPropDraft((d) => ({ ...d, isIdentifier: e.target.checked }))}
+                                                        size="small"
+                                                        sx={{ color: '#f59e0b', '&.Mui-checked': { color: '#f59e0b' } }}
+                                                    />
+                                                }
+                                                label={
+                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                                        <KeyIcon sx={{ fontSize: 14, color: '#f59e0b' }} />
+                                                        <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                                                            Key Identifier (`identify_by` / Primary Key)
+                                                        </Typography>
+                                                    </Box>
+                                                }
+                                            />
+                                            <TextField
+                                                label="Description (optional)"
+                                                size="small"
+                                                value={editPropDraft.description}
+                                                onChange={(e) => setEditPropDraft((d) => ({ ...d, description: e.target.value }))}
+                                                fullWidth
+                                            />
+                                            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                                                <Button
+                                                    size="small"
+                                                    onClick={() => setEditingPropId(null)}
+                                                    sx={{ textTransform: 'none', color: 'text.secondary' }}
+                                                >
+                                                    Cancel
+                                                </Button>
+                                                <Button
+                                                    size="small"
+                                                    variant="contained"
+                                                    onClick={() => handleSaveEditProp(prop.id)}
+                                                    sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#3b82f6' }}
+                                                >
+                                                    Done
+                                                </Button>
+                                            </Box>
+                                        </Box>
+                                    </Box>
+                                );
+                            }
+
+                            return (
+                                <Box
+                                    key={prop.id}
+                                    sx={{
+                                        p: 1.25,
+                                        px: 1.5,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: 1,
+                                        borderBottom:
+                                            idx < properties.length - 1 ? '1px solid' : 'none',
+                                        borderColor: isDark ? '#334155' : '#f1f5f9',
+                                        '&:hover': {
+                                            bgcolor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+                                        },
+                                    }}
+                                >
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                                        {prop.isIdentifier && (
+                                            <Tooltip title="Unique identifier (Primary Key)">
+                                                <KeyIcon sx={{ fontSize: 14, color: '#f59e0b', flexShrink: 0 }} />
+                                            </Tooltip>
+                                        )}
+                                        <Box sx={{ minWidth: 0 }}>
+                                            <Typography
+                                                variant="body2"
+                                                sx={{
+                                                    fontWeight: 600,
+                                                    fontSize: '0.82rem',
+                                                    fontFamily: "'JetBrains Mono', monospace",
+                                                    color: prop.isIdentifier
+                                                        ? isDark ? '#fbbf24' : '#b45309'
+                                                        : isDark ? '#f1f5f9' : '#1e293b',
+                                                }}
+                                            >
+                                                {prop.name}
+                                            </Typography>
+                                            {prop.description && (
+                                                <Typography
+                                                    variant="caption"
+                                                    sx={{ color: 'text.secondary', fontSize: '0.72rem', display: 'block' }}
+                                                >
+                                                    {prop.description}
+                                                </Typography>
+                                            )}
+                                        </Box>
+                                    </Box>
+
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, flexShrink: 0 }}>
+                                        <Chip
+                                            size="small"
+                                            label={prop.type}
+                                            sx={{
+                                                height: 20,
+                                                fontSize: '0.68rem',
+                                                fontFamily: "'JetBrains Mono', monospace",
+                                                fontWeight: 600,
+                                                bgcolor: typeColors.bg,
+                                                color: typeColors.text,
+                                            }}
+                                        />
+                                        <Tooltip title={`Edit property "${prop.name}"`}>
+                                            <IconButton
+                                                size="small"
+                                                onClick={() => handleStartEditProp(prop)}
+                                                sx={{ p: 0.3, color: 'text.secondary', '&:hover': { color: '#3b82f6' } }}
+                                            >
+                                                <EditIcon sx={{ fontSize: 14 }} />
+                                            </IconButton>
+                                        </Tooltip>
+                                        <Tooltip title={`Delete property "${prop.name}"`}>
+                                            <IconButton
+                                                size="small"
+                                                onClick={() => handleDeleteProp(prop.id)}
+                                                sx={{ p: 0.3, color: 'text.secondary', '&:hover': { color: '#ef4444' } }}
+                                            >
+                                                <DeleteOutlineIcon sx={{ fontSize: 14 }} />
+                                            </IconButton>
+                                        </Tooltip>
+                                    </Box>
+                                </Box>
+                            );
+                        })}
+                    </Paper>
+                )}
+            </Box>
+
+            {/* Heading Section 3: AI Context */}
+            <Paper
+                elevation={0}
+                sx={{
+                    p: 2,
+                    borderRadius: 2.5,
+                    bgcolor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f8fafc',
+                    border: '1px solid',
+                    borderColor: isDark ? '#334155' : '#e2e8f0',
+                }}
+            >
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <AutoAwesomeIcon sx={{ fontSize: 18, color: '#8b5cf6' }} />
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                            AI Context
+                        </Typography>
+                    </Box>
+                    <Chip
+                        size="small"
+                        label="AIContext Spec"
+                        sx={{
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
+                            color: isDark ? '#c4b5fd' : '#7c3aed',
+                        }}
+                    />
+                </Box>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1.8 }}>
+                    Semantic metadata adhering to Apache Ossie AIContext schema for LLM reasoning and prompt generation.
+                </Typography>
+
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {/* Instructions input */}
+                    <TextField
+                        label="Instructions (instructions)"
+                        size="small"
+                        value={instructions}
+                        onChange={(e) => {
+                            setInstructions(e.target.value);
+                            setSavedSuccess(false);
+                        }}
+                        multiline
+                        minRows={2}
+                        maxRows={4}
+                        fullWidth
+                        placeholder="Contextual guidance for AI agents interpreting this concept..."
+                        sx={{
+                            '& .MuiInputBase-input': {
+                                fontSize: '0.84rem',
+                                lineHeight: 1.45,
+                            },
+                        }}
+                    />
+
+                    {/* Synonyms section */}
+                    <Box>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', display: 'block', mb: 0.8 }}>
+                            Synonyms (synonyms)
+                        </Typography>
+
+                        {/* Synonym Chips */}
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.8, mb: 1.2 }}>
+                            {synonyms.length === 0 ? (
+                                <Typography variant="caption" sx={{ color: 'text.disabled', fontStyle: 'italic' }}>
+                                    No synonyms added yet.
+                                </Typography>
+                            ) : (
+                                synonyms.map((syn) => (
+                                    <Chip
+                                        key={syn}
+                                        label={syn}
+                                        size="small"
+                                        onDelete={() => handleDeleteSynonym(syn)}
+                                        sx={{
+                                            fontWeight: 600,
+                                            fontSize: '0.74rem',
+                                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.2)' : '#f3e8ff',
+                                            color: isDark ? '#c4b5fd' : '#7e22ce',
+                                            border: '1px solid',
+                                            borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#e9d5ff',
+                                        }}
+                                    />
+                                ))
+                            )}
+                        </Box>
+
+                        {/* Add Synonym input */}
+                        <Box sx={{ display: 'flex', gap: 1 }}>
+                            <TextField
+                                size="small"
+                                placeholder="Add synonym (e.g. Order Line)..."
+                                value={newSynonym}
+                                onChange={(e) => setNewSynonym(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleAddSynonym();
+                                    }
+                                }}
+                                fullWidth
+                                sx={{ '& .MuiInputBase-input': { fontSize: '0.82rem' } }}
+                            />
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={handleAddSynonym}
+                                disabled={!newSynonym.trim()}
+                                sx={{
+                                    textTransform: 'none',
+                                    fontWeight: 600,
+                                    fontSize: '0.76rem',
+                                    px: 1.5,
+                                    whiteSpace: 'nowrap',
+                                    color: '#8b5cf6',
+                                    borderColor: isDark ? 'rgba(139, 92, 246, 0.4)' : '#ddd6fe',
+                                }}
+                            >
+                                Add
+                            </Button>
+                        </Box>
+                    </Box>
+                </Box>
+            </Paper>
+
+            {/* Heading Section 4: Relationships */}
+            <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <RelationshipIcon sx={{ fontSize: 18, color: '#3b82f6' }} />
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                            Relationships ({outgoingRelationships.length})
+                        </Typography>
+                    </Box>
+                    {onAddRelationship && (
+                        <Button
+                            size="small"
+                            startIcon={<AddIcon sx={{ fontSize: 14 }} />}
+                            onClick={() => onAddRelationship(concept.concept)}
+                            sx={{
+                                fontSize: '0.72rem',
+                                textTransform: 'none',
+                                py: 0.2,
+                                px: 0.8,
+                                color: '#3b82f6',
+                                fontWeight: 600,
+                            }}
+                        >
+                            Add Relationship
+                        </Button>
+                    )}
+                </Box>
+
+                {outgoingRelationships.length === 0 ? (
+                    <Box
+                        sx={{
+                            p: 2,
+                            textAlign: 'center',
+                            borderRadius: 2,
+                            bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#f8fafc',
+                            border: '1px dashed',
+                            borderColor: isDark ? '#334155' : '#cbd5e1',
+                        }}
+                    >
+                        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                            No outgoing inter-entity relationships configured.
+                        </Typography>
+                    </Box>
+                ) : (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        {outgoingRelationships.map((rel, idx) => {
+                            const targetName = rel.roles?.[0]?.concept || concept.concept;
+                            const multColors = getMultiplicityColor(rel.multiplicity);
+
+                            return (
+                                <Paper
+                                    key={rel.name + idx}
+                                    elevation={0}
+                                    sx={{
+                                        p: 1.5,
+                                        borderRadius: 2,
+                                        border: '1px solid',
+                                        borderColor: isDark ? '#334155' : '#e2e8f0',
+                                        bgcolor: isDark ? '#1e293b' : '#ffffff',
+                                        transition: 'all 0.2s ease',
+                                        cursor: 'pointer',
+                                        '&:hover': {
+                                            borderColor: '#3b82f6',
+                                            boxShadow: '0 2px 8px rgba(59, 130, 246, 0.15)',
+                                        },
+                                    }}
+                                    onClick={() => {
+                                        onSelectRelationship?.({
+                                            sourceConcept: concept.concept,
+                                            relationshipName: rel.name,
+                                        });
+                                    }}
+                                >
+                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.8 }}>
+                                        <Typography
+                                            variant="body2"
+                                            sx={{
+                                                fontWeight: 700,
+                                                fontSize: '0.82rem',
+                                                fontFamily: "'JetBrains Mono', monospace",
+                                                color: isDark ? '#93c5fd' : '#2563eb',
+                                            }}
+                                        >
+                                            {rel.name}
+                                        </Typography>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                            <Chip
+                                                size="small"
+                                                label={`${rel.multiplicity || 'ManyToOne'} (${rel.multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
+                                                sx={{
+                                                    height: 20,
+                                                    fontSize: '0.66rem',
+                                                    fontWeight: 700,
+                                                    bgcolor: multColors.bg,
+                                                    color: multColors.text,
+                                                    border: `1px solid ${multColors.border}`,
+                                                }}
+                                            />
+                                            <Tooltip title={`Edit relationship "${rel.name}"`}>
+                                                <IconButton
+                                                    size="small"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onSelectRelationship?.({
+                                                            sourceConcept: concept.concept,
+                                                            relationshipName: rel.name,
+                                                        });
+                                                    }}
+                                                    sx={{
+                                                        p: 0.4,
+                                                        color: '#3b82f6',
+                                                        '&:hover': { bgcolor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#dbeafe' },
+                                                    }}
+                                                >
+                                                    <EditIcon sx={{ fontSize: 15 }} />
+                                                </IconButton>
+                                            </Tooltip>
+                                            {onDeleteRelationship && (
+                                                <Tooltip title={`Delete relationship "${rel.name}"`}>
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            onDeleteRelationship(concept.concept, rel.name);
+                                                        }}
+                                                        sx={{
+                                                            p: 0.4,
+                                                            color: 'text.secondary',
+                                                            '&:hover': { color: '#ef4444' },
+                                                        }}
+                                                    >
+                                                        <DeleteOutlineIcon sx={{ fontSize: 15 }} />
+                                                    </IconButton>
+                                                </Tooltip>
+                                            )}
+                                        </Box>
+                                    </Box>
+
+                                    {/* Target Connection Link & Cardinality Flow */}
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.8, flexWrap: 'wrap' }}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                                            <Typography
+                                                variant="caption"
+                                                sx={{
+                                                    fontFamily: "'JetBrains Mono', monospace",
+                                                    fontWeight: 700,
+                                                    fontSize: '0.72rem',
+                                                    color: isDark ? '#93c5fd' : '#2563eb',
+                                                    bgcolor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff',
+                                                    px: 0.6,
+                                                    py: 0.2,
+                                                    borderRadius: 1,
+                                                    border: '1px solid',
+                                                    borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#bfdbfe',
+                                                }}
+                                            >
+                                                {rel.multiplicity === 'OneToOne' ? '1' : 'N'}
+                                            </Typography>
+                                            <ArrowForwardIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
+                                            <Typography
+                                                variant="caption"
+                                                sx={{
+                                                    fontFamily: "'JetBrains Mono', monospace",
+                                                    fontWeight: 700,
+                                                    fontSize: '0.72rem',
+                                                    color: isDark ? '#c4b5fd' : '#7c3aed',
+                                                    bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
+                                                    px: 0.6,
+                                                    py: 0.2,
+                                                    borderRadius: 1,
+                                                    border: '1px solid',
+                                                    borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#ddd6fe',
+                                                }}
+                                            >
+                                                1
+                                            </Typography>
+                                        </Box>
+                                        <Tooltip title={`Navigate to concept "${targetName}"`}>
+                                            <Chip
+                                                icon={<IsometricCubeIcon size={14} />}
+                                                label={targetName}
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onSelectConcept(targetName);
+                                                }}
+                                                clickable
+                                                size="small"
+                                                sx={{
+                                                    fontWeight: 600,
+                                                    fontSize: '0.75rem',
+                                                    bgcolor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff',
+                                                    color: isDark ? '#93c5fd' : '#1d4ed8',
+                                                    border: '1px solid',
+                                                    borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#bfdbfe',
+                                                    '&:hover': {
+                                                        bgcolor: isDark ? 'rgba(59, 130, 246, 0.25)' : '#dbeafe',
+                                                    },
+                                                }}
+                                            />
+                                        </Tooltip>
+                                    </Box>
+
+                                    {rel.verbalizes && rel.verbalizes.length > 0 && (
+                                        <Typography
+                                            variant="caption"
+                                            sx={{
+                                                color: 'text.secondary',
+                                                fontStyle: 'italic',
+                                                display: 'block',
+                                                bgcolor: isDark ? 'rgba(0, 0, 0, 0.2)' : '#f8fafc',
+                                                p: 0.8,
+                                                borderRadius: 1,
+                                            }}
+                                        >
+                                            {rel.verbalizes[0]}
+                                        </Typography>
+                                    )}
+
+                                    <Typography
+                                        variant="caption"
+                                        sx={{
+                                            display: 'block',
+                                            mt: 0.5,
+                                            fontSize: '0.68rem',
+                                            color: '#3b82f6',
+                                            fontWeight: 600,
+                                        }}
+                                    >
+                                        Click to edit relationship in side panel →
+                                    </Typography>
+                                </Paper>
+                            );
+                        })}
+                    </Box>
+                )}
+
+                {/* Incoming Relationships */}
+                {incomingRelationships.length > 0 && (
+                    <Box sx={{ mt: 2 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.85rem', mb: 1 }}>
+                            Incoming Relationships ({incomingRelationships.length})
+                        </Typography>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            {incomingRelationships.map(({ sourceConcept, relationship }, idx) => {
+                                const multColors = getMultiplicityColor(relationship.multiplicity);
+                                return (
+                                    <Paper
+                                        key={sourceConcept + relationship.name + idx}
+                                        elevation={0}
+                                        sx={{
+                                            p: 1.25,
+                                            borderRadius: 2,
+                                            border: '1px solid',
+                                            borderColor: isDark ? '#334155' : '#e2e8f0',
+                                            bgcolor: isDark ? '#1e293b' : '#ffffff',
+                                            cursor: 'pointer',
+                                            transition: 'all 0.2s ease',
+                                            '&:hover': {
+                                                borderColor: '#8b5cf6',
+                                                boxShadow: '0 2px 8px rgba(139, 92, 246, 0.15)',
+                                            },
+                                        }}
+                                        onClick={() => {
+                                            onSelectRelationship?.({
+                                                sourceConcept,
+                                                relationshipName: relationship.name,
+                                            });
+                                        }}
+                                    >
+                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
+                                                <Tooltip title={`Navigate to source concept "${sourceConcept}"`}>
+                                                    <Chip
+                                                        icon={<IsometricCubeIcon size={14} />}
+                                                        label={sourceConcept}
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            onSelectConcept(sourceConcept);
+                                                        }}
+                                                        clickable
+                                                        size="small"
+                                                        sx={{
+                                                            fontWeight: 600,
+                                                            fontSize: '0.75rem',
+                                                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
+                                                            color: isDark ? '#c4b5fd' : '#6d28d9',
+                                                        }}
+                                                    />
+                                                </Tooltip>
+                                                <Typography
+                                                    variant="caption"
+                                                    sx={{
+                                                        fontWeight: 600,
+                                                        fontFamily: "'JetBrains Mono', monospace",
+                                                        color: isDark ? '#f1f5f9' : '#1e293b',
+                                                    }}
+                                                >
+                                                    {relationship.name}
+                                                </Typography>
+                                            </Box>
+                                            <Chip
+                                                size="small"
+                                                label={`${relationship.multiplicity || 'ManyToOne'} (${relationship.multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
+                                                sx={{
+                                                    height: 18,
+                                                    fontSize: '0.64rem',
+                                                    fontWeight: 700,
+                                                    bgcolor: multColors.bg,
+                                                    color: multColors.text,
+                                                    border: `1px solid ${multColors.border}`,
+                                                }}
+                                            />
+                                        </Box>
+                                    </Paper>
+                                );
+                            })}
+                        </Box>
+                    </Box>
+                )}
+            </Box>
+
+            {/* Bottom Actions & Save Feedback */}
+            <Divider sx={{ my: 0.5 }} />
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {error && <Alert severity="error">{error}</Alert>}
+                {savedSuccess && <Alert severity="success">Concept "{name}" changes saved successfully!</Alert>}
+                <Button
+                    fullWidth
+                    variant="contained"
+                    size="medium"
+                    startIcon={<SaveIcon />}
+                    onClick={handleSave}
+                    sx={{
+                        bgcolor: '#3b82f6',
+                        textTransform: 'none',
+                        fontWeight: 700,
+                        fontSize: '0.88rem',
+                        py: 1,
+                        '&:hover': { bgcolor: '#2563eb' },
+                    }}
+                >
+                    Save Concept Changes
+                </Button>
+            </Box>
+        </Box>
+    );
+};
+
 export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     open,
     model,
@@ -471,6 +1711,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     onSelectConcept,
     onSelectRelationship,
     onEditConcept,
+    onSaveConcept,
     onAddRelationship,
     onSaveRelationship,
     onDeleteRelationship,
@@ -505,23 +1746,6 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
         return { sourceConcept: src.concept, relationship: rel };
     }, [model.ontology, selectedRelationship]);
 
-    // Incoming relationships where target concept is selectedConcept
-    const incomingRelationships = useMemo(() => {
-        if (!selectedConcept) return [];
-        const results: Array<{ sourceConcept: string; relationship: OssieRelationship }> = [];
-        for (const c of model.ontology || []) {
-            if (c.concept === selectedConcept.concept) continue;
-            for (const rel of c.relationships || []) {
-                if (rel.roles?.some((role) => role.concept === selectedConcept.concept || (selectedConcept.id && role.concept === selectedConcept.id))) {
-                    results.push({
-                        sourceConcept: c.concept,
-                        relationship: rel,
-                    });
-                }
-            }
-        }
-        return results;
-    }, [model.ontology, selectedConcept]);
 
     const yamlString = useMemo(() => {
         try {
@@ -567,670 +1791,6 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
         return (model.ontology || []).reduce((acc, c) => acc + (c.relationships?.length || 0), 0);
     }, [model.ontology]);
 
-    const isIdentifiedBy = (propName: string): boolean => {
-        return selectedConcept?.identify_by?.includes(propName) ?? false;
-    };
-
-    // Render Concept in Visual Form
-    const renderConceptVisual = () => {
-        if (!selectedConcept) return null;
-
-        const isValueType = selectedConcept.type === 'ValueType';
-        const entityNamesSet = new Set(
-            (model.ontology || [])
-                .filter((c) => c.type !== 'ValueType')
-                .map((c) => c.concept)
-        );
-
-        const allRels = selectedConcept.relationships || [];
-        const properties = allRels.filter((r) => {
-            const target = r.roles?.[0]?.concept;
-            return !target || !entityNamesSet.has(target);
-        });
-        const outgoing = allRels.filter((r) => {
-            const target = r.roles?.[0]?.concept;
-            return target && entityNamesSet.has(target);
-        });
-        const identifyByList = selectedConcept.identify_by || [];
-
-        return (
-            <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-                {/* Concept Overview Card */}
-                <Paper
-                    elevation={0}
-                    sx={{
-                        p: 2,
-                        borderRadius: 2.5,
-                        bgcolor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f8fafc',
-                        border: '1px solid',
-                        borderColor: isDark ? '#334155' : '#e2e8f0',
-                    }}
-                >
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                            <IsometricCubeIcon size={24} />
-                            <Box>
-                                <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1.2rem', lineHeight: 1.2 }}>
-                                    {selectedConcept.concept}
-                                </Typography>
-                                <Typography
-                                    variant="caption"
-                                    sx={{
-                                        fontFamily: "'JetBrains Mono', monospace",
-                                        fontWeight: 600,
-                                        fontSize: '0.72rem',
-                                        color: isDark ? '#94a3b8' : '#64748b',
-                                        display: 'block',
-                                        mt: 0.2,
-                                    }}
-                                >
-                                    id: {selectedConcept.id || toSnakeCase(selectedConcept.concept)}
-                                </Typography>
-                            </Box>
-                        </Box>
-                        <Chip
-                            size="small"
-                            label={selectedConcept.type || 'EntityType'}
-                            sx={{
-                                fontWeight: 700,
-                                fontSize: '0.72rem',
-                                bgcolor: isValueType
-                                    ? isDark ? 'rgba(139, 92, 246, 0.2)' : '#ede9fe'
-                                    : isDark ? 'rgba(59, 130, 246, 0.2)' : '#dbeafe',
-                                color: isValueType
-                                    ? isDark ? '#c4b5fd' : '#7c3aed'
-                                    : isDark ? '#93c5fd' : '#1d4ed8',
-                                border: '1px solid',
-                                borderColor: isValueType
-                                    ? isDark ? 'rgba(139, 92, 246, 0.3)' : '#ddd6fe'
-                                    : isDark ? 'rgba(59, 130, 246, 0.3)' : '#bfdbfe',
-                            }}
-                        />
-                    </Box>
-
-                    {selectedConcept.description ? (
-                        <Typography
-                            variant="body2"
-                            sx={{
-                                color: 'text.secondary',
-                                fontSize: '0.82rem',
-                                fontStyle: 'italic',
-                                borderLeft: '3px solid #3b82f6',
-                                pl: 1.5,
-                                my: 1.5,
-                            }}
-                        >
-                            {selectedConcept.description}
-                        </Typography>
-                    ) : (
-                        <Typography
-                            variant="caption"
-                            sx={{ color: 'text.disabled', fontStyle: 'italic', display: 'block', my: 1 }}
-                        >
-                            No description provided.
-                        </Typography>
-                    )}
-
-                    {/* Stats Summary Pills */}
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.8, mt: 1.5 }}>
-                        <Chip
-                            size="small"
-                            label={`${properties.length} Properties`}
-                            sx={{ fontSize: '0.72rem', height: 22, fontWeight: 600 }}
-                        />
-                        {identifyByList.length > 0 && (
-                            <Chip
-                                size="small"
-                                icon={<KeyIcon sx={{ fontSize: '12px !important', color: '#f59e0b !important' }} />}
-                                label={`${identifyByList.length} Key Identifier${identifyByList.length > 1 ? 's' : ''}`}
-                                sx={{
-                                    fontSize: '0.72rem',
-                                    height: 22,
-                                    fontWeight: 600,
-                                    bgcolor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7',
-                                    color: isDark ? '#fbbf24' : '#b45309',
-                                }}
-                            />
-                        )}
-                        <Chip
-                            size="small"
-                            label={`${outgoing.length} Outgoing Relationships`}
-                            sx={{ fontSize: '0.72rem', height: 22, fontWeight: 600 }}
-                        />
-                        <Chip
-                            size="small"
-                            label={`${incomingRelationships.length} Incoming References`}
-                            sx={{ fontSize: '0.72rem', height: 22, fontWeight: 600 }}
-                        />
-                    </Box>
-                </Paper>
-
-                {/* Identifiers Section */}
-                {identifyByList.length > 0 && (
-                    <Box>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                            <KeyIcon sx={{ fontSize: 16, color: '#f59e0b' }} />
-                            <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                                Unique Identifiers (`identify_by`)
-                            </Typography>
-                        </Box>
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                            {identifyByList.map((idKey) => (
-                                <Chip
-                                    key={idKey}
-                                    icon={<KeyIcon sx={{ fontSize: '12px !important', color: '#f59e0b !important' }} />}
-                                    label={idKey}
-                                    sx={{
-                                        fontWeight: 700,
-                                        fontFamily: "'JetBrains Mono', monospace",
-                                        fontSize: '0.78rem',
-                                        bgcolor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#fef3c7',
-                                        color: isDark ? '#fbbf24' : '#92400e',
-                                        border: '1px solid',
-                                        borderColor: isDark ? 'rgba(245, 158, 11, 0.3)' : '#fde68a',
-                                    }}
-                                />
-                            ))}
-                        </Box>
-                    </Box>
-                )}
-
-                {/* Properties Section */}
-                <Box>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                            Properties ({properties.length})
-                        </Typography>
-                    </Box>
-
-                    {properties.length === 0 ? (
-                        <Box
-                            sx={{
-                                p: 2,
-                                textAlign: 'center',
-                                borderRadius: 2,
-                                bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#f8fafc',
-                                border: '1px dashed',
-                                borderColor: isDark ? '#334155' : '#cbd5e1',
-                            }}
-                        >
-                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                No properties or ValueType relationships defined on this concept.
-                            </Typography>
-                        </Box>
-                    ) : (
-                        <Paper
-                            elevation={0}
-                            sx={{
-                                borderRadius: 2,
-                                border: '1px solid',
-                                borderColor: isDark ? '#334155' : '#e2e8f0',
-                                overflow: 'hidden',
-                                bgcolor: isDark ? '#1e293b' : '#ffffff',
-                            }}
-                        >
-                            {properties.map((propRel, idx) => {
-                                const propName = propRel.name;
-                                const propType = propRel.roles?.[0]?.concept || 'ValueType';
-                                const isKey = isIdentifiedBy(propName);
-                                const typeColors = getTypeColor(propType);
-                                return (
-                                    <Box
-                                        key={propName + idx}
-                                        sx={{
-                                            p: 1.25,
-                                            px: 1.5,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            gap: 1,
-                                            borderBottom:
-                                                idx < properties.length - 1
-                                                    ? '1px solid'
-                                                    : 'none',
-                                            borderColor: isDark ? '#334155' : '#f1f5f9',
-                                            '&:hover': {
-                                                bgcolor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                                            },
-                                        }}
-                                    >
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-                                            {isKey && (
-                                                <Tooltip title="Unique identifier (Primary Key)">
-                                                    <KeyIcon sx={{ fontSize: 14, color: '#f59e0b', flexShrink: 0 }} />
-                                                </Tooltip>
-                                            )}
-                                            <Box sx={{ minWidth: 0 }}>
-                                                <Typography
-                                                    variant="body2"
-                                                    sx={{
-                                                        fontWeight: 600,
-                                                        fontSize: '0.82rem',
-                                                        fontFamily: "'JetBrains Mono', monospace",
-                                                        color: isKey
-                                                            ? isDark ? '#fbbf24' : '#b45309'
-                                                            : isDark ? '#f1f5f9' : '#1e293b',
-                                                    }}
-                                                >
-                                                    {propName}
-                                                </Typography>
-                                                {propRel.verbalizes && propRel.verbalizes.length > 0 && (
-                                                    <Typography
-                                                        variant="caption"
-                                                        sx={{ color: 'text.secondary', fontSize: '0.72rem', display: 'block' }}
-                                                    >
-                                                        {propRel.verbalizes[0]}
-                                                    </Typography>
-                                                )}
-                                                {propRel.description && (
-                                                    <Typography
-                                                        variant="caption"
-                                                        sx={{ color: 'text.secondary', fontSize: '0.72rem', display: 'block' }}
-                                                    >
-                                                        {propRel.description}
-                                                    </Typography>
-                                                )}
-                                            </Box>
-                                        </Box>
-
-                                        <Chip
-                                            size="small"
-                                            label={propType}
-                                            sx={{
-                                                height: 20,
-                                                fontSize: '0.68rem',
-                                                fontFamily: "'JetBrains Mono', monospace",
-                                                fontWeight: 600,
-                                                bgcolor: typeColors.bg,
-                                                color: typeColors.text,
-                                            }}
-                                        />
-                                    </Box>
-                                );
-                            })}
-                        </Paper>
-                    )}
-                </Box>
-
-                {/* Outgoing Relationships Section */}
-                <Box>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.85rem' }}>
-                            Outgoing Relationships ({outgoing.length})
-                        </Typography>
-                        {onAddRelationship && (
-                            <Button
-                                size="small"
-                                startIcon={<AddIcon sx={{ fontSize: 14 }} />}
-                                onClick={() => onAddRelationship(selectedConcept.concept)}
-                                sx={{
-                                    fontSize: '0.72rem',
-                                    textTransform: 'none',
-                                    py: 0.2,
-                                    px: 0.8,
-                                    color: '#3b82f6',
-                                    fontWeight: 600,
-                                }}
-                            >
-                                Add Relationship
-                            </Button>
-                        )}
-                    </Box>
-
-                    {outgoing.length === 0 ? (
-                        <Box
-                            sx={{
-                                p: 2,
-                                textAlign: 'center',
-                                borderRadius: 2,
-                                bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#f8fafc',
-                                border: '1px dashed',
-                                borderColor: isDark ? '#334155' : '#cbd5e1',
-                            }}
-                        >
-                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                No outgoing relationships configured.
-                            </Typography>
-                        </Box>
-                    ) : (
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                            {outgoing.map((rel, idx) => {
-                                const targetName = rel.roles?.[0]?.concept || selectedConcept.concept;
-                                const multColors = getMultiplicityColor(rel.multiplicity);
-
-                                return (
-                                    <Paper
-                                        key={rel.name + idx}
-                                        elevation={0}
-                                        sx={{
-                                            p: 1.5,
-                                            borderRadius: 2,
-                                            border: '1px solid',
-                                            borderColor: isDark ? '#334155' : '#e2e8f0',
-                                            bgcolor: isDark ? '#1e293b' : '#ffffff',
-                                            transition: 'all 0.2s ease',
-                                            cursor: 'pointer',
-                                            '&:hover': {
-                                                borderColor: '#3b82f6',
-                                                boxShadow: '0 2px 8px rgba(59, 130, 246, 0.15)',
-                                            },
-                                        }}
-                                        onClick={() => {
-                                            onSelectRelationship?.({
-                                                sourceConcept: selectedConcept.concept,
-                                                relationshipName: rel.name,
-                                            });
-                                        }}
-                                    >
-                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.8 }}>
-                                            <Typography
-                                                variant="body2"
-                                                sx={{
-                                                    fontWeight: 700,
-                                                    fontSize: '0.82rem',
-                                                    fontFamily: "'JetBrains Mono', monospace",
-                                                    color: isDark ? '#93c5fd' : '#2563eb',
-                                                }}
-                                            >
-                                                {rel.name}
-                                            </Typography>
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                                                <Chip
-                                                    size="small"
-                                                    label={`${rel.multiplicity || 'ManyToOne'} (${rel.multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
-                                                    sx={{
-                                                        height: 20,
-                                                        fontSize: '0.66rem',
-                                                        fontWeight: 700,
-                                                        bgcolor: multColors.bg,
-                                                        color: multColors.text,
-                                                        border: `1px solid ${multColors.border}`,
-                                                    }}
-                                                />
-                                                {onDeleteRelationship && (
-                                                    <Tooltip title={`Delete relationship "${rel.name}"`}>
-                                                        <IconButton
-                                                            size="small"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                onDeleteRelationship(selectedConcept.concept, rel.name);
-                                                            }}
-                                                            sx={{
-                                                                p: 0.4,
-                                                                color: 'text.secondary',
-                                                                '&:hover': { color: '#ef4444' },
-                                                            }}
-                                                        >
-                                                            <DeleteOutlineIcon sx={{ fontSize: 15 }} />
-                                                        </IconButton>
-                                                    </Tooltip>
-                                                )}
-                                            </Box>
-                                        </Box>
-
-                                        {/* Target Connection Link & Cardinality Flow */}
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.8, flexWrap: 'wrap' }}>
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
-                                                <Typography
-                                                    variant="caption"
-                                                    sx={{
-                                                        fontFamily: "'JetBrains Mono', monospace",
-                                                        fontWeight: 700,
-                                                        fontSize: '0.72rem',
-                                                        color: isDark ? '#93c5fd' : '#2563eb',
-                                                        bgcolor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff',
-                                                        px: 0.6,
-                                                        py: 0.2,
-                                                        borderRadius: 1,
-                                                        border: '1px solid',
-                                                        borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#bfdbfe',
-                                                    }}
-                                                >
-                                                    {rel.multiplicity === 'OneToOne' ? '1' : 'N'}
-                                                </Typography>
-                                                <ArrowForwardIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
-                                                <Typography
-                                                    variant="caption"
-                                                    sx={{
-                                                        fontFamily: "'JetBrains Mono', monospace",
-                                                        fontWeight: 700,
-                                                        fontSize: '0.72rem',
-                                                        color: isDark ? '#c4b5fd' : '#7c3aed',
-                                                        bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
-                                                        px: 0.6,
-                                                        py: 0.2,
-                                                        borderRadius: 1,
-                                                        border: '1px solid',
-                                                        borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#ddd6fe',
-                                                    }}
-                                                >
-                                                    1
-                                                </Typography>
-                                            </Box>
-                                            <Tooltip title={`Navigate to concept "${targetName}"`}>
-                                                <Chip
-                                                    icon={<IsometricCubeIcon size={14} />}
-                                                    label={targetName}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        onSelectConcept(targetName);
-                                                    }}
-                                                    clickable
-                                                    size="small"
-                                                    sx={{
-                                                        fontWeight: 600,
-                                                        fontSize: '0.75rem',
-                                                        bgcolor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#eff6ff',
-                                                        color: isDark ? '#93c5fd' : '#1d4ed8',
-                                                        border: '1px solid',
-                                                        borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#bfdbfe',
-                                                        '&:hover': {
-                                                            bgcolor: isDark ? 'rgba(59, 130, 246, 0.25)' : '#dbeafe',
-                                                        },
-                                                    }}
-                                                />
-                                            </Tooltip>
-                                        </Box>
-
-                                        {rel.verbalizes && rel.verbalizes.length > 0 && (
-                                            <Typography
-                                                variant="caption"
-                                                sx={{
-                                                    color: 'text.secondary',
-                                                    fontStyle: 'italic',
-                                                    display: 'block',
-                                                    bgcolor: isDark ? 'rgba(0, 0, 0, 0.2)' : '#f8fafc',
-                                                    p: 0.8,
-                                                    borderRadius: 1,
-                                                }}
-                                            >
-                                                {rel.verbalizes[0]}
-                                            </Typography>
-                                        )}
-                                    </Paper>
-                                );
-                            })}
-                        </Box>
-                    )}
-                </Box>
-
-                {/* Incoming Relationships (Referenced By) Section */}
-                <Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.85rem', mb: 1 }}>
-                        Incoming Relationships ({incomingRelationships.length})
-                    </Typography>
-
-                    {incomingRelationships.length === 0 ? (
-                        <Box
-                            sx={{
-                                p: 2,
-                                textAlign: 'center',
-                                borderRadius: 2,
-                                bgcolor: isDark ? 'rgba(30, 41, 59, 0.3)' : '#f8fafc',
-                                border: '1px dashed',
-                                borderColor: isDark ? '#334155' : '#cbd5e1',
-                            }}
-                        >
-                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                                No other concepts reference this concept.
-                            </Typography>
-                        </Box>
-                    ) : (
-                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                            {incomingRelationships.map(({ sourceConcept, relationship }, idx) => {
-                                const multColors = getMultiplicityColor(relationship.multiplicity);
-                                return (
-                                    <Paper
-                                        key={sourceConcept + relationship.name + idx}
-                                        elevation={0}
-                                        sx={{
-                                            p: 1.5,
-                                            borderRadius: 2,
-                                            border: '1px solid',
-                                            borderColor: isDark ? '#334155' : '#e2e8f0',
-                                            bgcolor: isDark ? '#1e293b' : '#ffffff',
-                                            cursor: 'pointer',
-                                            transition: 'all 0.2s ease',
-                                            '&:hover': {
-                                                borderColor: '#8b5cf6',
-                                                boxShadow: '0 2px 8px rgba(139, 92, 246, 0.15)',
-                                            },
-                                        }}
-                                        onClick={() => {
-                                            onSelectRelationship?.({
-                                                sourceConcept,
-                                                relationshipName: relationship.name,
-                                            });
-                                        }}
-                                    >
-                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.8 }}>
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
-                                                <Tooltip title={`Navigate to source concept "${sourceConcept}"`}>
-                                                    <Chip
-                                                        icon={<IsometricCubeIcon size={14} />}
-                                                        label={sourceConcept}
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            onSelectConcept(sourceConcept);
-                                                        }}
-                                                        clickable
-                                                        size="small"
-                                                        sx={{
-                                                            fontWeight: 600,
-                                                            fontSize: '0.75rem',
-                                                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
-                                                            color: isDark ? '#c4b5fd' : '#6d28d9',
-                                                        }}
-                                                    />
-                                                </Tooltip>
-                                                <Typography
-                                                    variant="caption"
-                                                    sx={{
-                                                        fontFamily: "'JetBrains Mono', monospace",
-                                                        fontWeight: 600,
-                                                        fontSize: '0.72rem',
-                                                        color: isDark ? '#94a3b8' : '#64748b',
-                                                    }}
-                                                >
-                                                    ({relationship.multiplicity === 'OneToOne' ? '1' : 'N'})
-                                                </Typography>
-                                                <ArrowForwardIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
-                                                <Typography
-                                                    variant="caption"
-                                                    sx={{
-                                                        fontFamily: "'JetBrains Mono', monospace",
-                                                        fontWeight: 600,
-                                                        fontSize: '0.72rem',
-                                                        color: isDark ? '#94a3b8' : '#64748b',
-                                                    }}
-                                                >
-                                                    (1)
-                                                </Typography>
-                                                <Typography
-                                                    variant="caption"
-                                                    sx={{
-                                                        fontWeight: 600,
-                                                        fontFamily: "'JetBrains Mono', monospace",
-                                                        color: isDark ? '#94a3b8' : '#475569',
-                                                    }}
-                                                >
-                                                    {relationship.name}
-                                                </Typography>
-                                            </Box>
-                                            <Chip
-                                                size="small"
-                                                label={`${relationship.multiplicity || 'ManyToOne'} (${relationship.multiplicity === 'OneToOne' ? '1:1' : 'N:1'})`}
-                                                sx={{
-                                                    height: 20,
-                                                    fontSize: '0.66rem',
-                                                    fontWeight: 700,
-                                                    bgcolor: multColors.bg,
-                                                    color: multColors.text,
-                                                    border: `1px solid ${multColors.border}`,
-                                                }}
-                                            />
-                                        </Box>
-
-                                        {relationship.verbalizes && relationship.verbalizes.length > 0 && (
-                                            <Typography
-                                                variant="caption"
-                                                sx={{
-                                                    color: 'text.secondary',
-                                                    fontStyle: 'italic',
-                                                    display: 'block',
-                                                }}
-                                            >
-                                                {relationship.verbalizes[0]}
-                                            </Typography>
-                                        )}
-                                    </Paper>
-                                );
-                            })}
-                        </Box>
-                    )}
-                </Box>
-
-                {/* Bottom Actions */}
-                <Divider sx={{ my: 1 }} />
-                <Box sx={{ display: 'flex', gap: 1.5 }}>
-                    {onEditConcept && (
-                        <Button
-                            fullWidth
-                            variant="contained"
-                            startIcon={<EditIcon sx={{ fontSize: 16 }} />}
-                            onClick={() => onEditConcept(selectedConcept)}
-                            sx={{
-                                bgcolor: '#3b82f6',
-                                textTransform: 'none',
-                                fontWeight: 600,
-                                fontSize: '0.82rem',
-                                '&:hover': { bgcolor: '#2563eb' },
-                            }}
-                        >
-                            Edit Concept
-                        </Button>
-                    )}
-                    {onAddRelationship && (
-                        <Button
-                            fullWidth
-                            variant="outlined"
-                            startIcon={<AddIcon sx={{ fontSize: 16 }} />}
-                            onClick={() => onAddRelationship(selectedConcept.concept)}
-                            sx={{
-                                textTransform: 'none',
-                                fontWeight: 600,
-                                fontSize: '0.82rem',
-                                borderColor: isDark ? '#444444' : '#cbd5e1',
-                                color: isDark ? '#ffffff' : '#334155',
-                            }}
-                        >
-                            Add Relationship
-                        </Button>
-                    )}
-                </Box>
-            </Box>
-        );
-    };
 
     return (
         <Drawer
@@ -1554,7 +2114,17 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                 )
             ) : selectedConcept && viewMode === 'visual' ? (
                 <Box sx={{ flexGrow: 1, overflowY: 'auto' }}>
-                    {renderConceptVisual()}
+                    <ConceptEditorView
+                        concept={selectedConcept}
+                        model={model}
+                        availableConcepts={availableConcepts}
+                        isDark={isDark}
+                        onSelectConcept={onSelectConcept}
+                        onSelectRelationship={onSelectRelationship}
+                        onSaveConcept={onSaveConcept}
+                        onAddRelationship={onAddRelationship}
+                        onDeleteRelationship={onDeleteRelationship}
+                    />
                 </Box>
             ) : (
                 <>

@@ -246,19 +246,23 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     }, [selectedConceptName]);
 
     // Save Concept (Add or Edit)
-    const handleSaveConcept = useCallback((savedConcept: OssieConcept) => {
+    const handleSaveConcept = useCallback((savedConcept: OssieConcept, oldConceptName?: string) => {
         const conceptId = savedConcept.id || toSnakeCase(savedConcept.concept);
         const normalizedConcept: OssieConcept = {
             ...savedConcept,
             id: conceptId,
         };
 
+        const origName = oldConceptName || editingConcept?.concept;
+        const origId = editingConcept?.id;
+
         const exists = ontologyModel.ontology.some(
-            (c) => c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id)
+            (c) => c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id) ||
+                   (origName && (c.concept === origName || (c.id && c.id === origName)))
         );
         const isRenaming = Boolean(
-            editingConcept &&
-            (editingConcept.concept !== normalizedConcept.concept || (editingConcept.id && editingConcept.id !== normalizedConcept.id))
+            origName &&
+            (origName !== normalizedConcept.concept || (origId && origId !== normalizedConcept.id))
         );
 
         // When adding a new concept, place it at the bottom-left of the current visible frame
@@ -304,15 +308,15 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         }
 
         setOntologyModel((prev) => {
-            if (isRenaming && (selectedConceptName === editingConcept?.concept || (editingConcept?.id && selectedConceptName === editingConcept.id))) {
+            if (isRenaming && (selectedConceptName === origName || (origId && selectedConceptName === origId))) {
                 setSelectedConceptName(normalizedConcept.concept);
             }
 
             let updatedOntology: OssieConcept[];
-            if (isRenaming && editingConcept) {
-                const oldName = editingConcept.concept;
+            if (isRenaming && origName) {
+                const oldName = origName;
                 const newName = normalizedConcept.concept;
-                const oldId = editingConcept.id;
+                const oldId = origId;
                 updatedOntology = prev.ontology.map((c) => {
                     if (c.concept === oldName || (oldId && c.id === oldId)) {
                         return normalizedConcept;
@@ -342,7 +346,10 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 });
             } else if (exists) {
                 updatedOntology = prev.ontology.map((c) =>
-                    c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id) ? normalizedConcept : c
+                    c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id) ||
+                    (origName && (c.concept === origName || (c.id && c.id === origName)))
+                        ? normalizedConcept
+                        : c
                 );
             } else {
                 updatedOntology = [...prev.ontology, normalizedConcept];
@@ -1364,6 +1371,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 onSelectConcept={handleSelectConcept}
                 onSelectRelationship={setSelectedRelationship}
                 onEditConcept={handleEditConcept}
+                onSaveConcept={handleSaveConcept}
                 onAddRelationship={handleOpenAddRelationship}
                 onSaveRelationship={handleSaveRelationship}
                 onDeleteRelationship={handleDeleteRelationship}
