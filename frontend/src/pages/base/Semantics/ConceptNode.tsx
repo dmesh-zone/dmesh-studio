@@ -175,30 +175,13 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
     const conceptId = conceptObj.id || toSnakeCase(conceptObj.concept);
 
     const tooltipContent = (
-        <Box sx={{ p: 0.6, maxWidth: 300 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 0.5 }}>
-                <IsometricCubeIcon size={14} />
-                <Typography sx={{ fontWeight: 700, fontSize: '0.84rem', color: '#ffffff', lineHeight: 1.2 }}>
-                    {conceptObj.concept}
-                </Typography>
-                <Typography
-                    sx={{
-                        fontSize: '0.68rem',
-                        color: '#93c5fd',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontWeight: 600,
-                        ml: 'auto',
-                    }}
-                >
-                    {conceptId}
-                </Typography>
-            </Box>
+        <Box sx={{ p: 0.5, maxWidth: 280 }}>
             <Typography
                 sx={{
-                    fontSize: '0.75rem',
+                    fontSize: '0.78rem',
                     color: conceptDescription ? '#e2e8f0' : 'rgba(255, 255, 255, 0.65)',
                     fontStyle: conceptDescription ? 'normal' : 'italic',
-                    lineHeight: 1.4,
+                    lineHeight: 1.45,
                 }}
             >
                 {conceptDescription || 'No description provided.'}

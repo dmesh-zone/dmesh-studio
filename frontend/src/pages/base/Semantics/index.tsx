@@ -122,6 +122,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const isDark = mode === 'dark';
 
     const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
+    const reactFlowWrapperRef = useRef<HTMLDivElement>(null);
 
     // Active model name and saved models list from localStorage
     const [currentModelName, setCurrentModelName] = useState<string>(() => getActiveModelName());
@@ -246,22 +247,69 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
 
     // Save Concept (Add or Edit)
     const handleSaveConcept = useCallback((savedConcept: OssieConcept) => {
+        const conceptId = savedConcept.id || toSnakeCase(savedConcept.concept);
+        const normalizedConcept: OssieConcept = {
+            ...savedConcept,
+            id: conceptId,
+        };
+
+        const exists = ontologyModel.ontology.some(
+            (c) => c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id)
+        );
+        const isRenaming = Boolean(
+            editingConcept &&
+            (editingConcept.concept !== normalizedConcept.concept || (editingConcept.id && editingConcept.id !== normalizedConcept.id))
+        );
+
+        // When adding a new concept, place it at the bottom-left of the current visible frame
+        // so the user can easily locate and drag it to their target destination
+        if (!exists && !isRenaming) {
+            let newPos = { x: 80, y: 500 };
+            if (rfInstanceRef.current && reactFlowWrapperRef.current) {
+                const rect = reactFlowWrapperRef.current.getBoundingClientRect();
+                const clientX = rect.left + 80;
+                const clientY = rect.bottom - (isExpandedView ? 160 : 100);
+                newPos = rfInstanceRef.current.screenToFlowPosition({
+                    x: clientX,
+                    y: clientY,
+                });
+            } else if (rfInstanceRef.current) {
+                newPos = rfInstanceRef.current.screenToFlowPosition({
+                    x: 80,
+                    y: window.innerHeight - (isExpandedView ? 160 : 100),
+                });
+            }
+
+            // Stagger slightly if another node already occupies this space
+            let finalX = newPos.x;
+            let finalY = newPos.y;
+            let attempts = 0;
+            while (attempts < 8) {
+                const isOccupied = Object.values(nodePositions).some(
+                    (p) => Math.hypot(p.x - finalX, p.y - finalY) < 40
+                );
+                if (!isOccupied) break;
+                finalX += 28;
+                finalY -= 28;
+                attempts++;
+            }
+            const targetPos = { x: Math.round(finalX), y: Math.round(finalY) };
+
+            setNodePositions((pos) => ({
+                ...pos,
+                [normalizedConcept.concept]: targetPos,
+                ...(conceptId ? { [conceptId]: targetPos } : {}),
+            }));
+            setSnackbarMsg(`Added concept "${normalizedConcept.concept}" at bottom left`);
+        }
+
         setOntologyModel((prev) => {
-            const conceptId = savedConcept.id || toSnakeCase(savedConcept.concept);
-            const normalizedConcept: OssieConcept = {
-                ...savedConcept,
-                id: conceptId,
-            };
-
-            const exists = prev.ontology.some((c) => c.concept === normalizedConcept.concept || (c.id && c.id === normalizedConcept.id));
-            const isRenaming = editingConcept && (editingConcept.concept !== normalizedConcept.concept || (editingConcept.id && editingConcept.id !== normalizedConcept.id));
-
-            if (isRenaming && (selectedConceptName === editingConcept.concept || (editingConcept.id && selectedConceptName === editingConcept.id))) {
+            if (isRenaming && (selectedConceptName === editingConcept?.concept || (editingConcept?.id && selectedConceptName === editingConcept.id))) {
                 setSelectedConceptName(normalizedConcept.concept);
             }
 
             let updatedOntology: OssieConcept[];
-            if (isRenaming) {
+            if (isRenaming && editingConcept) {
                 const oldName = editingConcept.concept;
                 const newName = normalizedConcept.concept;
                 const oldId = editingConcept.id;
@@ -306,7 +354,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             };
         });
         setEditingConcept(null);
-    }, [editingConcept, selectedConceptName]);
+    }, [editingConcept, selectedConceptName, ontologyModel.ontology, isExpandedView, nodePositions]);
 
     // Relationship Handlers
     const handleOpenAddRelationship = useCallback((conceptName: string) => {
@@ -842,7 +890,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             }}
         >
             {/* React Flow Area */}
-            <Box sx={{ flexGrow: 1, height: '100%', position: 'relative' }}>
+            <Box ref={reactFlowWrapperRef} sx={{ flexGrow: 1, height: '100%', position: 'relative' }}>
                 <ReactFlow
                     nodes={nodes}
                     edges={edges}
