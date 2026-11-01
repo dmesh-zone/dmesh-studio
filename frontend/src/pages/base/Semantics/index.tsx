@@ -50,6 +50,10 @@ import {
     Divider,
     Snackbar,
     Alert,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
 } from '@mui/material';
 import {
     Add as AddIcon,
@@ -66,6 +70,7 @@ import {
     AddBox as AddBoxIcon,
     Check as CheckIcon,
     DeleteOutlineOutlined as DeleteOutlineOutlinedIcon,
+    WarningAmber as WarningAmberIcon,
 } from '@mui/icons-material';
 
 import { useThemeContext } from '../../../ThemeContext';
@@ -179,6 +184,32 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         setSelectedRelationship(null);
     }, []);
 
+    // Unsaved changes tracking for Concept side panel
+    const conceptDirtyStateRef = useRef<{
+        isDirty: boolean;
+        saveFn: () => boolean;
+        conceptName: string;
+    }>({ isDirty: false, saveFn: () => true, conceptName: '' });
+
+    const handleConceptDirtyChange = useCallback(
+        (isDirty: boolean, saveFn: () => boolean, conceptName: string) => {
+            conceptDirtyStateRef.current = { isDirty, saveFn, conceptName };
+        },
+        []
+    );
+
+    const [unsavedChangesDialogOpen, setUnsavedChangesDialogOpen] = useState(false);
+    const pendingActionRef = useRef<(() => void) | null>(null);
+
+    const executeWithDirtyCheck = useCallback((action: () => void) => {
+        if (conceptDirtyStateRef.current.isDirty) {
+            pendingActionRef.current = action;
+            setUnsavedChangesDialogOpen(true);
+        } else {
+            action();
+        }
+    }, []);
+
     // UI state for model dropdown menu, save dialog, and snackbar notifications
     const [modelMenuAnchor, setModelMenuAnchor] = useState<null | HTMLElement>(null);
     const [saveDialogOpen, setSaveDialogOpen] = useState(false);
@@ -225,9 +256,8 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
 
     // Concept Node Handlers
     const handleEditConcept = useCallback((concept: OssieConcept) => {
-        setEditingConcept(concept);
-        setConceptDialogOpen(true);
-    }, []);
+        handleSelectConcept(concept.concept);
+    }, [handleSelectConcept]);
 
     const handleDeleteConcept = useCallback((conceptName: string) => {
         if (selectedConceptName === conceptName) {
@@ -934,13 +964,13 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                         strokeDasharray: '5,5',
                     }}
                     onEdgesDelete={onEdgesDelete}
-                    onNodeClick={(_event, node) => handleSelectConcept(node.id)}
+                    onNodeClick={(_event, node) => executeWithDirtyCheck(() => handleSelectConcept(node.id))}
                     onEdgeClick={(_event, edge) => {
                         if (edge.source && edge.label) {
-                            handleSelectRelationship(edge.source, edge.label as string);
+                            executeWithDirtyCheck(() => handleSelectRelationship(edge.source, edge.label as string));
                         }
                     }}
-                    onPaneClick={handleCloseSidePanel}
+                    onPaneClick={() => executeWithDirtyCheck(handleCloseSidePanel)}
                     nodeTypes={nodeTypes}
                     edgeTypes={edgeTypes}
                     colorMode={isDark ? 'dark' : 'light'}
@@ -1062,7 +1092,10 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                     return (
                                         <MenuItem
                                             key={name}
-                                            onClick={() => handleSwitchModel(name)}
+                                            onClick={() => {
+                                                setModelMenuAnchor(null);
+                                                executeWithDirtyCheck(() => handleSwitchModel(name));
+                                            }}
                                             selected={isSelected}
                                             sx={{
                                                 display: 'flex',
@@ -1335,14 +1368,16 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 variant={sidePanelOpen && selectedConceptName === null && selectedRelationship === null ? 'contained' : 'outlined'}
                                 startIcon={<CodeIcon />}
                                 onClick={() => {
-                                    if (sidePanelOpen && selectedConceptName === null && selectedRelationship === null) {
-                                        setSidePanelOpen(false);
-                                    } else {
-                                        setSelectedConceptName(null);
-                                        setSelectedRelationship(null);
-                                        setSidePanelViewMode('yaml');
-                                        setSidePanelOpen(true);
-                                    }
+                                    executeWithDirtyCheck(() => {
+                                        if (sidePanelOpen && selectedConceptName === null && selectedRelationship === null) {
+                                            setSidePanelOpen(false);
+                                        } else {
+                                            setSelectedConceptName(null);
+                                            setSelectedRelationship(null);
+                                            setSidePanelViewMode('yaml');
+                                            setSidePanelOpen(true);
+                                        }
+                                    });
                                 }}
                                 sx={{
                                     textTransform: 'none',
@@ -1423,17 +1458,26 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                 model={ontologyModel}
                 selectedConceptName={selectedConceptName}
                 selectedRelationship={selectedRelationship}
+                viewMode={sidePanelViewMode}
+                onViewModeChange={setSidePanelViewMode}
                 initialViewMode={sidePanelViewMode}
                 availableConcepts={existingConceptNames}
-                onClose={handleCloseSidePanel}
-                onSelectConcept={handleSelectConcept}
-                onSelectRelationship={setSelectedRelationship}
+                onClose={() => executeWithDirtyCheck(handleCloseSidePanel)}
+                onSelectConcept={(conceptName) => executeWithDirtyCheck(() => handleSelectConcept(conceptName))}
+                onSelectRelationship={(rel) => {
+                    if (rel) {
+                        executeWithDirtyCheck(() => setSelectedRelationship(rel));
+                    } else {
+                        setSelectedRelationship(null);
+                    }
+                }}
                 onEditConcept={handleEditConcept}
                 onSaveConcept={handleSaveConcept}
                 onAddRelationship={handleOpenAddRelationship}
                 onSaveRelationship={handleSaveRelationship}
                 onDeleteRelationship={handleDeleteRelationship}
                 onReverseRelationshipDirection={handleReverseRelationshipDirection}
+                onDirtyChange={handleConceptDirtyChange}
             />
 
             {/* Concept Add / Edit Dialog */}
@@ -1477,6 +1521,87 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     }
                 }}
             />
+
+            {/* Unsaved Concept Changes Modal */}
+            <Dialog
+                open={unsavedChangesDialogOpen}
+                onClose={() => {
+                    setUnsavedChangesDialogOpen(false);
+                    pendingActionRef.current = null;
+                }}
+                maxWidth="xs"
+                fullWidth
+                slotProps={{
+                    paper: {
+                        sx: {
+                            borderRadius: 3,
+                            p: 0.5,
+                        },
+                    },
+                }}
+            >
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, pb: 1 }}>
+                    <WarningAmberIcon sx={{ color: '#f59e0b' }} />
+                    <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1.05rem' }}>
+                        Save Concept Changes?
+                    </Typography>
+                </DialogTitle>
+                <DialogContent>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', lineHeight: 1.6 }}>
+                        You have unsaved changes to concept <strong>"{conceptDirtyStateRef.current.conceptName}"</strong>. Do you want to save them before closing?
+                    </Typography>
+                </DialogContent>
+                <DialogActions sx={{ px: 2, pb: 1.5, gap: 1 }}>
+                    <Button
+                        size="small"
+                        onClick={() => {
+                            setUnsavedChangesDialogOpen(false);
+                            pendingActionRef.current = null;
+                        }}
+                        sx={{ textTransform: 'none', color: 'text.secondary', fontWeight: 600 }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        size="small"
+                        color="error"
+                        onClick={() => {
+                            setUnsavedChangesDialogOpen(false);
+                            conceptDirtyStateRef.current.isDirty = false;
+                            const action = pendingActionRef.current;
+                            pendingActionRef.current = null;
+                            action?.();
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 600 }}
+                    >
+                        Discard
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="contained"
+                        onClick={() => {
+                            const success = conceptDirtyStateRef.current.saveFn();
+                            if (success) {
+                                const savedName = conceptDirtyStateRef.current.conceptName;
+                                setUnsavedChangesDialogOpen(false);
+                                conceptDirtyStateRef.current.isDirty = false;
+                                setSnackbarMsg(`Concept "${savedName}" changes saved`);
+                                const action = pendingActionRef.current;
+                                pendingActionRef.current = null;
+                                action?.();
+                            }
+                        }}
+                        sx={{
+                            textTransform: 'none',
+                            bgcolor: '#3b82f6',
+                            fontWeight: 600,
+                            '&:hover': { bgcolor: '#2563eb' },
+                        }}
+                    >
+                        Yes, Save Changes
+                    </Button>
+                </DialogActions>
+            </Dialog>
 
             {/* Notification Snackbar */}
             <Snackbar

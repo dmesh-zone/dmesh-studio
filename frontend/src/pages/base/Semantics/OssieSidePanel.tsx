@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
     Drawer,
     Box,
@@ -84,6 +84,8 @@ export interface OssieSidePanelProps {
     selectedConceptName: string | null;
     selectedRelationship?: SelectedRelationshipInfo | null;
     initialViewMode?: 'visual' | 'yaml';
+    viewMode?: 'visual' | 'yaml';
+    onViewModeChange?: (mode: 'visual' | 'yaml') => void;
     availableConcepts?: string[];
     onClose: () => void;
     onSelectConcept: (conceptName: string | null) => void;
@@ -98,6 +100,7 @@ export interface OssieSidePanelProps {
     ) => void;
     onDeleteRelationship?: (sourceConcept: string, relName: string) => void;
     onReverseRelationshipDirection?: (sourceConcept: string, relName: string) => void;
+    onDirtyChange?: (isDirty: boolean, saveFn: () => boolean, conceptName: string) => void;
 }
 
 const getMultiplicityColor = (multiplicity?: string): { bg: string; text: string; border: string } => {
@@ -483,6 +486,7 @@ interface ConceptEditorViewProps {
     onSaveConcept?: (concept: OssieConcept, oldConceptName?: string) => void;
     onAddRelationship?: (conceptName: string) => void;
     onDeleteRelationship?: (sourceConcept: string, relName: string) => void;
+    onDirtyChange?: (isDirty: boolean, saveFn: () => boolean, conceptName: string) => void;
 }
 
 interface LocalPropertyItem {
@@ -502,6 +506,7 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
     onSaveConcept,
     onAddRelationship,
     onDeleteRelationship,
+    onDirtyChange,
 }) => {
     const [name, setName] = useState(concept.concept);
     const [id, setId] = useState(concept.id || toSnakeCase(concept.concept));
@@ -724,12 +729,69 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
         setSavedSuccess(false);
     };
 
+    // Check if user made unsaved changes to this concept
+    const checkIsDirty = useCallback(() => {
+        if (name.trim() !== concept.concept.trim()) return true;
+        const initialDesc = (concept.description || '').trim();
+        if (description.trim() !== initialDesc) return true;
+
+        const initialInstructions = (
+            typeof concept.ai_context === 'string'
+                ? concept.ai_context
+                : (concept.ai_context as OssieAIContextObject)?.instructions || ''
+        ).trim();
+        if (instructions.trim() !== initialInstructions) return true;
+
+        const initialSynonyms = (
+            typeof concept.ai_context === 'object' &&
+            concept.ai_context &&
+            Array.isArray((concept.ai_context as OssieAIContextObject).synonyms)
+                ? (concept.ai_context as OssieAIContextObject).synonyms!
+                : []
+        );
+        if (synonyms.length !== initialSynonyms.length || synonyms.some((s, idx) => s !== initialSynonyms[idx])) {
+            return true;
+        }
+
+        const entityNames = new Set(
+            (model.ontology || [])
+                .filter((c) => c.type !== 'ValueType')
+                .map((c) => c.concept)
+        );
+        const initialProps = (concept.relationships || [])
+            .filter((r) => {
+                const target = r.roles?.[0]?.concept;
+                return !target || !entityNames.has(target);
+            })
+            .map((r) => ({
+                name: r.name,
+                type: r.roles?.[0]?.concept || 'String',
+                isIdentifier: Boolean(concept.identify_by?.includes(r.name)),
+                description: (r.description || '').trim(),
+            }));
+
+        if (properties.length !== initialProps.length) return true;
+        for (let i = 0; i < properties.length; i++) {
+            const p = properties[i];
+            const ip = initialProps[i];
+            if (
+                p.name.trim() !== ip.name.trim() ||
+                p.type !== ip.type ||
+                p.isIdentifier !== ip.isIdentifier ||
+                p.description.trim() !== ip.description
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }, [name, description, instructions, synonyms, properties, concept, model.ontology]);
+
     // Save concept
-    const handleSave = () => {
+    const handleSave = useCallback((): boolean => {
         const trimmedName = name.trim();
         if (!trimmedName) {
             setError('Concept name is required.');
-            return;
+            return false;
         }
         setError(null);
 
@@ -773,7 +835,17 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
         onSaveConcept?.(updatedConcept, concept.concept);
         setSavedSuccess(true);
         setTimeout(() => setSavedSuccess(false), 3000);
-    };
+        return true;
+    }, [name, id, conceptType, description, properties, instructions, synonyms, outgoingRelationships, concept, onSaveConcept]);
+
+    // Broadcast dirty state to parent
+    useEffect(() => {
+        const dirty = checkIsDirty();
+        onDirtyChange?.(dirty, handleSave, concept.concept);
+        return () => {
+            onDirtyChange?.(false, () => true, '');
+        };
+    }, [checkIsDirty, handleSave, concept.concept, onDirtyChange]);
 
     return (
         <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
@@ -1226,133 +1298,7 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
                 )}
             </Box>
 
-            {/* Heading Section 3: AI Context */}
-            <Paper
-                elevation={0}
-                sx={{
-                    p: 2,
-                    borderRadius: 2.5,
-                    bgcolor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f8fafc',
-                    border: '1px solid',
-                    borderColor: isDark ? '#334155' : '#e2e8f0',
-                }}
-            >
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <AutoAwesomeIcon sx={{ fontSize: 18, color: '#8b5cf6' }} />
-                        <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                            AI Context
-                        </Typography>
-                    </Box>
-                    <Chip
-                        size="small"
-                        label="AIContext Spec"
-                        sx={{
-                            fontSize: '0.68rem',
-                            fontWeight: 600,
-                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
-                            color: isDark ? '#c4b5fd' : '#7c3aed',
-                        }}
-                    />
-                </Box>
-                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1.8 }}>
-                    Semantic metadata adhering to Apache Ossie AIContext schema for LLM reasoning and prompt generation.
-                </Typography>
-
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {/* Instructions input */}
-                    <TextField
-                        label="Instructions (instructions)"
-                        size="small"
-                        value={instructions}
-                        onChange={(e) => {
-                            setInstructions(e.target.value);
-                            setSavedSuccess(false);
-                        }}
-                        multiline
-                        minRows={2}
-                        maxRows={4}
-                        fullWidth
-                        placeholder="Contextual guidance for AI agents interpreting this concept..."
-                        sx={{
-                            '& .MuiInputBase-input': {
-                                fontSize: '0.84rem',
-                                lineHeight: 1.45,
-                            },
-                        }}
-                    />
-
-                    {/* Synonyms section */}
-                    <Box>
-                        <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', display: 'block', mb: 0.8 }}>
-                            Synonyms (synonyms)
-                        </Typography>
-
-                        {/* Synonym Chips */}
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.8, mb: 1.2 }}>
-                            {synonyms.length === 0 ? (
-                                <Typography variant="caption" sx={{ color: 'text.disabled', fontStyle: 'italic' }}>
-                                    No synonyms added yet.
-                                </Typography>
-                            ) : (
-                                synonyms.map((syn) => (
-                                    <Chip
-                                        key={syn}
-                                        label={syn}
-                                        size="small"
-                                        onDelete={() => handleDeleteSynonym(syn)}
-                                        sx={{
-                                            fontWeight: 600,
-                                            fontSize: '0.74rem',
-                                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.2)' : '#f3e8ff',
-                                            color: isDark ? '#c4b5fd' : '#7e22ce',
-                                            border: '1px solid',
-                                            borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#e9d5ff',
-                                        }}
-                                    />
-                                ))
-                            )}
-                        </Box>
-
-                        {/* Add Synonym input */}
-                        <Box sx={{ display: 'flex', gap: 1 }}>
-                            <TextField
-                                size="small"
-                                placeholder="Add synonym (e.g. Order Line)..."
-                                value={newSynonym}
-                                onChange={(e) => setNewSynonym(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        handleAddSynonym();
-                                    }
-                                }}
-                                fullWidth
-                                sx={{ '& .MuiInputBase-input': { fontSize: '0.82rem' } }}
-                            />
-                            <Button
-                                size="small"
-                                variant="outlined"
-                                onClick={handleAddSynonym}
-                                disabled={!newSynonym.trim()}
-                                sx={{
-                                    textTransform: 'none',
-                                    fontWeight: 600,
-                                    fontSize: '0.76rem',
-                                    px: 1.5,
-                                    whiteSpace: 'nowrap',
-                                    color: '#8b5cf6',
-                                    borderColor: isDark ? 'rgba(139, 92, 246, 0.4)' : '#ddd6fe',
-                                }}
-                            >
-                                Add
-                            </Button>
-                        </Box>
-                    </Box>
-                </Box>
-            </Paper>
-
-            {/* Heading Section 4: Relationships */}
+            {/* Heading Section 3: Relationships */}
             <Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1673,6 +1619,132 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
                 )}
             </Box>
 
+            {/* Heading Section 4: AI Context */}
+            <Paper
+                elevation={0}
+                sx={{
+                    p: 2,
+                    borderRadius: 2.5,
+                    bgcolor: isDark ? 'rgba(30, 41, 59, 0.5)' : '#f8fafc',
+                    border: '1px solid',
+                    borderColor: isDark ? '#334155' : '#e2e8f0',
+                }}
+            >
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <AutoAwesomeIcon sx={{ fontSize: 18, color: '#8b5cf6' }} />
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                            AI Context
+                        </Typography>
+                    </Box>
+                    <Chip
+                        size="small"
+                        label="AIContext Spec"
+                        sx={{
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#f5f3ff',
+                            color: isDark ? '#c4b5fd' : '#7c3aed',
+                        }}
+                    />
+                </Box>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1.8 }}>
+                    Semantic metadata adhering to Apache Ossie AIContext schema for LLM reasoning and prompt generation.
+                </Typography>
+
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {/* Instructions input */}
+                    <TextField
+                        label="Instructions (instructions)"
+                        size="small"
+                        value={instructions}
+                        onChange={(e) => {
+                            setInstructions(e.target.value);
+                            setSavedSuccess(false);
+                        }}
+                        multiline
+                        minRows={2}
+                        maxRows={4}
+                        fullWidth
+                        placeholder="Contextual guidance for AI agents interpreting this concept..."
+                        sx={{
+                            '& .MuiInputBase-input': {
+                                fontSize: '0.84rem',
+                                lineHeight: 1.45,
+                            },
+                        }}
+                    />
+
+                    {/* Synonyms section */}
+                    <Box>
+                        <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', display: 'block', mb: 0.8 }}>
+                            Synonyms (synonyms)
+                        </Typography>
+
+                        {/* Synonym Chips */}
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.8, mb: 1.2 }}>
+                            {synonyms.length === 0 ? (
+                                <Typography variant="caption" sx={{ color: 'text.disabled', fontStyle: 'italic' }}>
+                                    No synonyms added yet.
+                                </Typography>
+                            ) : (
+                                synonyms.map((syn) => (
+                                    <Chip
+                                        key={syn}
+                                        label={syn}
+                                        size="small"
+                                        onDelete={() => handleDeleteSynonym(syn)}
+                                        sx={{
+                                            fontWeight: 600,
+                                            fontSize: '0.74rem',
+                                            bgcolor: isDark ? 'rgba(139, 92, 246, 0.2)' : '#f3e8ff',
+                                            color: isDark ? '#c4b5fd' : '#7e22ce',
+                                            border: '1px solid',
+                                            borderColor: isDark ? 'rgba(139, 92, 246, 0.3)' : '#e9d5ff',
+                                        }}
+                                    />
+                                ))
+                            )}
+                        </Box>
+
+                        {/* Add Synonym input */}
+                        <Box sx={{ display: 'flex', gap: 1 }}>
+                            <TextField
+                                size="small"
+                                placeholder="Add synonym (e.g. Order Line)..."
+                                value={newSynonym}
+                                onChange={(e) => setNewSynonym(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleAddSynonym();
+                                    }
+                                }}
+                                fullWidth
+                                sx={{ '& .MuiInputBase-input': { fontSize: '0.82rem' } }}
+                            />
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={handleAddSynonym}
+                                disabled={!newSynonym.trim()}
+                                sx={{
+                                    textTransform: 'none',
+                                    fontWeight: 600,
+                                    fontSize: '0.76rem',
+                                    px: 1.5,
+                                    whiteSpace: 'nowrap',
+                                    color: '#8b5cf6',
+                                    borderColor: isDark ? 'rgba(139, 92, 246, 0.4)' : '#ddd6fe',
+                                }}
+                            >
+                                Add
+                            </Button>
+                        </Box>
+                    </Box>
+                </Box>
+            </Paper>
+
             {/* Bottom Actions & Save Feedback */}
             <Divider sx={{ my: 0.5 }} />
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -1706,6 +1778,8 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     selectedConceptName,
     selectedRelationship,
     initialViewMode = 'visual',
+    viewMode: propViewMode,
+    onViewModeChange,
     availableConcepts = [],
     onClose,
     onSelectConcept,
@@ -1716,11 +1790,18 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     onSaveRelationship,
     onDeleteRelationship,
     onReverseRelationshipDirection,
+    onDirtyChange,
 }) => {
     const { mode } = useThemeContext();
     const isDark = mode === 'dark';
 
-    const [viewMode, setViewMode] = useState<'visual' | 'yaml'>(initialViewMode);
+    const [localViewMode, setLocalViewMode] = useState<'visual' | 'yaml'>(initialViewMode);
+    const viewMode = propViewMode ?? localViewMode;
+
+    const setViewMode = (mode: 'visual' | 'yaml') => {
+        setLocalViewMode(mode);
+        onViewModeChange?.(mode);
+    };
     const [filterText, setFilterText] = useState('');
     const [copied, setCopied] = useState(false);
 
@@ -2124,6 +2205,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                         onSaveConcept={onSaveConcept}
                         onAddRelationship={onAddRelationship}
                         onDeleteRelationship={onDeleteRelationship}
+                        onDirtyChange={onDirtyChange}
                     />
                 </Box>
             ) : (
