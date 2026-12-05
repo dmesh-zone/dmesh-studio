@@ -66,6 +66,7 @@ export interface OssieConcept {
     requires?: string[];
     relationships?: OssieRelationship[];
     iri?: string;
+    annotations?: Record<string, unknown>;
 }
 
 /**
@@ -91,7 +92,7 @@ export interface OssieOntology {
 }
 
 export const createEmptyOssieOntology = (name = 'enterprise_ontology'): OssieOntology => ({
-    version: '0.2.0.dev0',
+    version: '0.3.0.dev0',
     name,
     description: 'Enterprise conceptual ontology specification adhering to Apache Ossie',
     ontology: [],
@@ -123,7 +124,7 @@ export const DEFAULT_CONCEPT_DESCRIPTIONS: Record<string, string> = {
 };
 
 export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
-    version: '0.2.0.dev0',
+    version: '0.3.0.dev0',
     name: 'EcommerceOntology',
     description: 'Lean e-commerce domain ontology model adhering to Apache Ossie specification',
     ontology: [
@@ -381,7 +382,7 @@ export const SAMPLE_OSSIE_ONTOLOGY: OssieOntology = {
 
 export function sanitizeOssieOntology(ontology: OssieOntology): OssieOntology {
     const clean: OssieOntology = {
-        version: ontology.version || '0.2.0.dev0',
+        version: ontology.version || '0.3.0.dev0',
         name: ontology.name || 'enterprise_ontology',
         ontology: (ontology.ontology || []).map((c) => {
             const conceptId = c.id || toSnakeCase(c.concept);
@@ -412,6 +413,9 @@ export function sanitizeOssieOntology(ontology: OssieOntology): OssieOntology {
             if (c.derived_by && c.derived_by.length > 0) comp.derived_by = c.derived_by;
             if (c.requires && c.requires.length > 0) comp.requires = c.requires;
             if (c.iri) comp.iri = c.iri;
+            if (c.annotations && Object.keys(c.annotations).length > 0) {
+                comp.annotations = { ...c.annotations };
+            }
             if (c.relationships && c.relationships.length > 0) {
                 comp.relationships = c.relationships.map((r) => {
                     const rel: OssieRelationship = {

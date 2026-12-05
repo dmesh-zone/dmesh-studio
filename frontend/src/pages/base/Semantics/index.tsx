@@ -58,6 +58,7 @@ import {
 import {
     Add as AddIcon,
     Code as CodeIcon,
+    UploadFile as UploadFileIcon,
     RestartAlt as RestartAltIcon,
     AutoAwesome as AutoAwesomeIcon,
     Schema as SchemaIcon,
@@ -80,7 +81,10 @@ import { RelationshipDialog } from './RelationshipDialog';
 import { OssieSidePanel, SelectedRelationshipInfo } from './OssieSidePanel';
 import OntologyEdge from './OntologyEdge';
 import { ModelSaveDialog } from './ModelSaveDialog';
+import YAML from 'yaml';
 import {
+    attachPositionsToModel,
+    extractPositionsFromModel,
     getSavedModelNames,
     getActiveModelName,
     loadSemanticModel,
@@ -95,6 +99,7 @@ import {
     SAMPLE_OSSIE_ONTOLOGY,
     SAMPLE_CONCEPT_POSITIONS,
     toSnakeCase,
+    sanitizeOssieOntology,
 } from './types';
 
 interface SemanticsProps {
@@ -147,11 +152,46 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
     const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>(
         () => initialDataRef.current!.positions
     );
+    const modelWithPositions = useMemo(
+        () => attachPositionsToModel(ontologyModel, nodePositions),
+        [ontologyModel, nodePositions]
+    );
 
     const [sidePanelOpen, setSidePanelOpen] = useState(false);
     const [isExpandedView, setIsExpandedView] = useState(false);
     const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
     const [editingConcept, setEditingConcept] = useState<OssieConcept | null>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const handleLoadFromFile = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const parsed = YAML.parse(text);
+            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.ontology)) {
+                alert('Invalid Ossie ontology file: missing "ontology" array.');
+                return;
+            }
+            const sanitized = sanitizeOssieOntology(parsed as OssieOntology);
+            const loadedName = sanitized.name || file.name.replace(/\.(ya?ml|json)$/i, '') || 'imported_ontology';
+            sanitized.name = loadedName;
+            const loadedPositions = extractPositionsFromModel(sanitized);
+            saveSemanticModel(loadedName, sanitized, loadedPositions);
+            setSavedModelNames(getSavedModelNames());
+            setOntologyModel(sanitized);
+            setNodePositions(loadedPositions);
+            setSelectedConceptName(null);
+            setSelectedRelationship(null);
+            setSidePanelOpen(false);
+            setTimeout(() => {
+                rfInstanceRef.current?.fitView({ padding: 0.2, duration: 600 });
+            }, 100);
+        } catch (err) {
+            alert(`Failed to load ontology file: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    }, []);
 
     const [relationshipDialogOpen, setRelationshipDialogOpen] = useState(false);
     const [activeConceptForRel, setActiveConceptForRel] = useState<string | null>(null);
@@ -1211,7 +1251,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                     rel="noopener noreferrer"
                                     clickable
                                     size="small"
-                                    label="Ossie v0.2.0.dev0"
+                                    label="Ossie v0.3.0.dev0"
                                     icon={<OpenInNewIcon sx={{ fontSize: '12px !important' }} />}
                                     sx={{
                                         height: 22,
@@ -1362,6 +1402,29 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                 </Tooltip>
                             )}
 
+                            {/* Load Ontology from File */}
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".yaml,.yml,.json"
+                                onChange={handleLoadFromFile}
+                                style={{ display: 'none' }}
+                            />
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<UploadFileIcon />}
+                                onClick={() => executeWithDirtyCheck(() => fileInputRef.current?.click())}
+                                sx={{
+                                    textTransform: 'none',
+                                    fontSize: '0.78rem',
+                                    color: isDark ? '#ffffff' : '#0f172a',
+                                    borderColor: isDark ? '#444444' : '#cbd5e1',
+                                }}
+                            >
+                                Load
+                            </Button>
+
                             {/* View Ossie YAML Side Panel Toggle */}
                             <Button
                                 size="small"
@@ -1455,7 +1518,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
             {/* Ossie Spec / Concept / Relationship Side Panel */}
             <OssieSidePanel
                 open={sidePanelOpen}
-                model={ontologyModel}
+                model={modelWithPositions}
                 selectedConceptName={selectedConceptName}
                 selectedRelationship={selectedRelationship}
                 viewMode={sidePanelViewMode}

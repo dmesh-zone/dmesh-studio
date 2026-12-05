@@ -1984,7 +1984,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                                         clickable
                                         size="small"
                                         icon={<OpenInNewIcon sx={{ fontSize: '13px !important' }} />}
-                                        label="v0.2.0.dev0"
+                                        label="v0.3.0.dev0"
                                         sx={{
                                             height: 22,
                                             fontSize: '0.7rem',

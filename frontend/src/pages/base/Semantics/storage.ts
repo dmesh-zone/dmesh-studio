@@ -106,6 +106,19 @@ export function setActiveModelName(name: string): void {
     }
 }
 
+export const DMESH_UI_ANNOTATION = 'dmesh:ui';
+
+export function extractPositionsFromModel(model: OssieOntology): Record<string, { x: number; y: number }> {
+    const positions: Record<string, { x: number; y: number }> = {};
+    for (const c of model.ontology) {
+        const ui = c.annotations?.[DMESH_UI_ANNOTATION] as { x?: unknown; y?: unknown } | undefined;
+        if (ui && typeof ui.x === 'number' && typeof ui.y === 'number') {
+            positions[c.concept] = { x: ui.x, y: ui.y };
+        }
+    }
+    return positions;
+}
+
 /**
  * Load a semantic model and its canvas node positions by name.
  */
@@ -126,13 +139,19 @@ export function loadSemanticModel(name: string): StoredModelData {
             model = createEmptyOssieOntology(name);
         }
 
-        const rawPositions = localStorage.getItem(POSITIONS_STORAGE_PREFIX + name);
-        if (rawPositions) {
-            positions = JSON.parse(rawPositions);
-        } else if (name === 'EcommerceOntology') {
-            positions = SAMPLE_CONCEPT_POSITIONS;
+        const annotationPositions = extractPositionsFromModel(model);
+        if (Object.keys(annotationPositions).length > 0) {
+            positions = annotationPositions;
         } else {
-            positions = {};
+            // Backward-compatible fallback for models saved before dmesh:ui annotations
+            const rawPositions = localStorage.getItem(POSITIONS_STORAGE_PREFIX + name);
+            if (rawPositions) {
+                positions = JSON.parse(rawPositions);
+            } else if (name === 'EcommerceOntology') {
+                positions = SAMPLE_CONCEPT_POSITIONS;
+            } else {
+                positions = {};
+            }
         }
     } catch (e) {
         console.warn(`Error loading model "${name}":`, e);
@@ -141,8 +160,29 @@ export function loadSemanticModel(name: string): StoredModelData {
     return { model, positions };
 }
 
+export function attachPositionsToModel(
+    model: OssieOntology,
+    positions: Record<string, { x: number; y: number }>
+): OssieOntology {
+    return {
+        ...model,
+        ontology: (model.ontology || []).map((c) => {
+            const pos = positions[c.concept] ?? (c.id ? positions[c.id] : undefined);
+            if (!pos) return c;
+            return {
+                ...c,
+                annotations: {
+                    ...(c.annotations || {}),
+                    [DMESH_UI_ANNOTATION]: { x: Math.round(pos.x), y: Math.round(pos.y) },
+                },
+            };
+        }),
+    };
+}
+
 /**
  * Save a semantic model and its canvas node positions by name.
+ * Concept coordinates are stored as `annotations["dmesh:ui"] = { x, y }`.
  */
 export function saveSemanticModel(
     name: string,
@@ -150,9 +190,10 @@ export function saveSemanticModel(
     positions: Record<string, { x: number; y: number }>
 ): void {
     try {
-        const sanitized = sanitizeOssieOntology({ ...model, name });
+        const modelWithPositions = attachPositionsToModel({ ...model, name }, positions);
+        const sanitized = sanitizeOssieOntology(modelWithPositions);
         localStorage.setItem(MODEL_STORAGE_PREFIX + name, JSON.stringify(sanitized));
-        localStorage.setItem(POSITIONS_STORAGE_PREFIX + name, JSON.stringify(positions));
+        localStorage.removeItem(POSITIONS_STORAGE_PREFIX + name);
 
         const names = getSavedModelNames();
         if (!names.includes(name)) {
