@@ -4,6 +4,13 @@ All notable changes to **DMesh Studio** will be documented in this file.
 
 ---
 
+## 🚀 [v0.6.2] - 2026-12-05
+
+### 🔒 Security
+- **Dependencies:** Upgraded `react-router-dom` from `7.18.3` to `7.18.5` to address Snyk security vulnerabilities (`SNYK-JS-REACTROUTER-23184458` and `SNYK-JS-REACTROUTER-23184471`).
+
+---
+
 ## 🚀 [v0.6.1] - 2026-10-06
 
 ### 🐛 Bug Fixes & Improvements
