@@ -1,8 +1,7 @@
-# Snyk (https://snyk.io) policy file, patches or ignores known vulnerabilities.
+# Snyk (https://snyk.io) policy file
 version: v1.25.0
 ignore:
-  SNYK-JS-FFLATE-22392372:
-    - '*':
-        reason: 'fflate is a transitive dependency of write-excel-file used solely for client-side Excel (.xlsx) export. The vulnerable unzipSync decompression routine is never invoked, and no external archives are parsed.'
-        expires: 2027-11-14T00:00:00.000Z
-patch: {}
+  SNYK-JS-FFLATE-23401432:
+    - 'write-excel-file > fflate':
+        reason: 'write-excel-file is only used client-side to generate/export xlsx files; no untrusted zip/xlsx decompression.'
+        expires: 2027-03-06T00:00:00.000Z
