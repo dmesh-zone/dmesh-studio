@@ -1,7 +1,0 @@
-# Snyk (https://snyk.io) policy file
-version: v1.25.0
-ignore:
-  SNYK-JS-FFLATE-23401432:
-    - 'write-excel-file > fflate':
-        reason: 'write-excel-file is only used client-side to generate/export xlsx files; no untrusted zip/xlsx decompression.'
-        expires: 2027-03-06T00:00:00.000Z
