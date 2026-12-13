@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import { getTestDataUrlOverride } from '../utils/testConfig';
 
 // Helper to normalize path
 const normalizePath = (path) => {
@@ -63,7 +64,7 @@ class OperationalData {
     static async getDataMeshOperations() {
         if (this._dataMeshOpsCache) return this._dataMeshOpsCache;
         const configData = await this.getConfig();
-        const url = normalizePath(configData.defaultDataMeshOperationalDataUrl);
+        const url = normalizePath(getTestDataUrlOverride() || configData.defaultDataMeshOperationalDataUrl);
         const res = await fetch(url);
         if (!res.ok) throw new Error(`Failed to load dataMeshOperations from ${url}`);
         const text = await res.text();

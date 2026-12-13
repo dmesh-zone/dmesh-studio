@@ -9,7 +9,8 @@
     "postbuild": "cp dist/index.html dist/404.html",
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -29,6 +30,7 @@
   "devDependencies": {
     "@eslint/compat": "^2.1.1",
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.66.0",
     "@rollup/plugin-yaml": "^4.1.2",
     "@types/node": "^22.20.2",
     "@types/react": "^19.3.0",

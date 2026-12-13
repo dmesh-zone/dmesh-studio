@@ -31,6 +31,7 @@ import QualityTable from './QualityTable';
 import RelationshipEdge from './RelationshipEdge';
 import { validateDataMeshOperations } from './ValidationService';
 import YAML from 'yaml';
+import { getTestDataUrlOverride, setTestDataUrlOverride, isTestConfigMode } from './utils/testConfig';
 import * as ObsSim from './ObsSimulation';
 
 import { Box, Typography, Radio, RadioGroup, FormControlLabel } from '@mui/material';
@@ -194,7 +195,7 @@ function Flow({ isExpanded = false }) {
                     iconMap: data.iconMap || {},
                     tiers: data.tiers || {},
                     observability: data.observability || {},
-                    defaultDataMeshOperationalDataUrl: normalizePath(data.defaultDataMeshOperationalDataUrl),
+                    defaultDataMeshOperationalDataUrl: normalizePath(getTestDataUrlOverride() || data.defaultDataMeshOperationalDataUrl),
                     dataMeshOperationsList: (data.sampleDataMeshOperationalDataUrls || []).map(reg => ({
                         original: reg,
                         normalized: normalizePath(reg)
@@ -2583,6 +2584,71 @@ function Flow({ isExpanded = false }) {
                     nodesConnectable={false}
                     elementsSelectable={false}
                 >
+                    {(getTestDataUrlOverride() || isTestConfigMode()) && (
+                        <Panel position="bottom-center">
+                            <div
+                                style={{
+                                    background: 'rgba(245, 158, 11, 0.95)',
+                                    color: '#111827',
+                                    padding: '6px 12px',
+                                    borderRadius: '8px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+                                }}
+                            >
+                                <span>
+                                    ⚠️ Test Mode{getTestDataUrlOverride() ? `: defaultDataMeshOperationalDataUrl = ${getTestDataUrlOverride()}` : ' (no override set)'}
+                                </span>
+                                {isTestConfigMode() && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const next = window.prompt('Set defaultDataMeshOperationalDataUrl override:', getTestDataUrlOverride() || '');
+                                                if (next !== null) {
+                                                    setTestDataUrlOverride(next);
+                                                    window.location.reload();
+                                                }
+                                            }}
+                                            style={{
+                                                padding: '2px 8px',
+                                                borderRadius: '4px',
+                                                border: '1px solid rgba(0,0,0,0.25)',
+                                                background: '#fff',
+                                                cursor: 'pointer',
+                                                fontSize: '11px',
+                                            }}
+                                        >
+                                            Set URL
+                                        </button>
+                                        {getTestDataUrlOverride() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setTestDataUrlOverride(null);
+                                                    window.location.reload();
+                                                }}
+                                                style={{
+                                                    padding: '2px 8px',
+                                                    borderRadius: '4px',
+                                                    border: '1px solid rgba(0,0,0,0.25)',
+                                                    background: '#fff',
+                                                    cursor: 'pointer',
+                                                    fontSize: '11px',
+                                                }}
+                                            >
+                                                Clear
+                                            </button>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        </Panel>
+                    )}
                     <Background />
                     <Controls position="bottom-left" />
                     <div style={{ position: 'absolute', bottom: '2px', left: '5px', zIndex: 4, fontSize: '10px' }}>
