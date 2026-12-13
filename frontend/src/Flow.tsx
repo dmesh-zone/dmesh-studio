@@ -435,9 +435,9 @@ function Flow({ isExpanded = false }) {
     const [activeDimension, setActiveDimension] = React.useState(null); // null = 'any'
     const [metricsMap, setMetricsMap] = React.useState(new Map());
     const [drillNodeId, setDrillNodeId] = React.useState(null);
-    const [hideHealthy, setHideHealthy] = React.useState(false);
-    const [hideKpis, setHideKpis] = React.useState(false);
-    const [showConfig, setShowConfig] = React.useState(false);
+    const [hideHealthy, _setHideHealthy] = React.useState(false);
+    const [hideKpis, _setHideKpis] = React.useState(false);
+    const [_showConfig, setShowConfig] = React.useState(false);
     const [showEventsTab, setShowEventsTab] = React.useState(false);
 
     const [showDomainLabels, setShowDomainLabels] = React.useState(() => localStorage.getItem('dmesh-show-domain-labels') === 'true');
@@ -525,7 +525,7 @@ function Flow({ isExpanded = false }) {
 
     // Testability State
     const [isTestMode, setIsTestMode] = React.useState(() => window.location.hash.includes('#test'));
-    const [adjustMetricsTime, setAdjustMetricsTime] = React.useState(false);
+    const [adjustMetricsTime, _setAdjustMetricsTime] = React.useState(false);
     const [simulatedDims, setSimulatedDims] = React.useState(new Set());
 
     // Listen for hash changes to update isTestMode dynamically

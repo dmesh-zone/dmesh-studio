@@ -4,6 +4,18 @@ All notable changes to **DMesh Studio** will be documented in this file.
 
 ---
 
+## 🚀 [v0.7.0] - 2026-12-13
+
+### ✨ New Features & Testing
+- **Playwright E2E Suite:** Added end-to-end browser tests (`default-view.spec.ts`, `data-product-detail.spec.ts`, `data-contract-navigation.spec.ts`, `navigation-pages.spec.ts`) and GitHub Actions workflow (`.github/workflows/playwright.yml`).
+- **Test Mode Override:** Added `#test` mode and `localStorage` override for `defaultDataMeshOperationalDataUrl` with a bottom-center React Flow warning banner.
+
+### 🔒 Security & Code Quality
+- **Dependencies:** Resolved 12 `npm audit` vulnerabilities via `npm audit fix` (0 vulnerabilities remaining).
+- **Linting:** Fixed all ESLint errors across `App.tsx`, `Flow.tsx`, `SettingsView.tsx`, `ArchitectureFitnessDashboard.tsx`, `DataProductTabular.tsx`, and `EnvironmentSelectorWidget.tsx`.
+
+---
+
 ## 🚀 [v0.6.2] - 2026-12-05
 
 ### 🔒 Security

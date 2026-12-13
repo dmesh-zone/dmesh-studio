@@ -32,7 +32,6 @@ import InteractiveYaml from '../../InteractiveYaml';
 import EnvironmentSelectorWidget from './EnvironmentSelectorWidget';
 import DomainSelectorWidget from './DomainSelectorWidget';
 import OperationalData from '../../services/OperationalData';
-import { resolveOdpsPath } from '../../utils/odpsPath';
 
 export interface FitnessCategory {
     id: string;

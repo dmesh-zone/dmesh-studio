@@ -15,7 +15,7 @@ const DataProductSearchWidget: React.FC<DataProductSearchWidgetProps> = React.me
     }, [filterText]);
 
     // Use useRef to store timeout for proper cleanup
-    const timeoutRef = React.useRef<NodeJS.Timeout>();
+    const timeoutRef = React.useRef<NodeJS.Timeout | undefined>(undefined);
 
     // Cleanup timeout on unmount
     React.useEffect(() => {
