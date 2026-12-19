@@ -139,7 +139,7 @@ export const ConceptDialog: React.FC<ConceptDialogProps> = ({
         <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
             <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <SchemaIcon sx={{ color: '#3b82f6' }} />
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                <Typography variant="h6" component="span" sx={{ fontWeight: 700 }}>
                     {isEdit ? 'Edit Ontology Concept' : 'Add New Ontology Concept'}
                 </Typography>
             </DialogTitle>

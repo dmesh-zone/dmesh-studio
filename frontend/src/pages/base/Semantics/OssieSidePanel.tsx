@@ -29,6 +29,7 @@ import {
     Divider,
     Paper,
     TextField,
+    Autocomplete,
     FormControl,
     InputLabel,
     Select,
@@ -165,6 +166,7 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
     const [multiplicity, setMultiplicity] = useState<Multiplicity | ''>(relationship.multiplicity || 'ManyToOne');
     const [verbalize, setVerbalize] = useState(relationship.verbalizes?.[0] || '');
     const [description, setDescription] = useState(relationship.description || '');
+    const [requiresValues, setRequiresValues] = useState<string[]>(relationship.requires || []);
     const [error, setError] = useState<string | null>(null);
     const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -174,6 +176,7 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
         setMultiplicity(relationship.multiplicity || 'ManyToOne');
         setVerbalize(relationship.verbalizes?.[0] || '');
         setDescription(relationship.description || '');
+        setRequiresValues(relationship.requires || []);
         setError(null);
         setSavedSuccess(false);
     }, [relationship]);
@@ -213,6 +216,7 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
             verbalizes: [verbalizeStr],
             ...(multiplicity ? { multiplicity } : {}),
             ...(description.trim() ? { description: description.trim() } : {}),
+            ...(requiresValues.length > 0 ? { requires: requiresValues } : {}),
         };
 
         onSaveRelationship?.(sourceConcept, updatedRel, relationship.name);
@@ -434,6 +438,26 @@ const RelationshipEditorView: React.FC<RelationshipEditorViewProps> = ({
                     size="small"
                     placeholder="Documentation or notes for this relationship"
                 />
+
+                <Autocomplete
+                    multiple
+                    freeSolo
+                    options={[]}
+                    value={requiresValues}
+                    onChange={(_e, newValue) => {
+                        setRequiresValues(newValue);
+                        setSavedSuccess(false);
+                    }}
+                    renderInput={(params) => (
+                        <TextField
+                            {...params}
+                            label="Requires (Constraints)"
+                            placeholder="e.g. Delivery Stage != 'Sustainable'"
+                            size="small"
+                            fullWidth
+                        />
+                    )}
+                />
             </Box>
 
             {/* Action Buttons */}
@@ -511,6 +535,7 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
     const [name, setName] = useState(concept.concept);
     const [id, setId] = useState(concept.id || toSnakeCase(concept.concept));
     const [description, setDescription] = useState(concept.description || '');
+    const [extendsValues, setExtendsValues] = useState<string[]>(concept.extends || []);
     const [conceptType] = useState<ConceptType>(concept.type || 'EntityType');
 
     const [properties, setProperties] = useState<LocalPropertyItem[]>([]);
@@ -560,6 +585,7 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
         setName(concept.concept);
         setId(concept.id || toSnakeCase(concept.concept));
         setDescription(concept.description || '');
+        setExtendsValues(concept.extends || []);
 
         const entityNames = new Set(
             (model.ontology || [])
@@ -827,6 +853,7 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
             id: id.trim() || toSnakeCase(trimmedName),
             type: conceptType,
             description: description.trim() || undefined,
+            extends: extendsValues.length > 0 ? extendsValues : undefined,
             identify_by: identifyBy.length > 0 ? identifyBy : undefined,
             ai_context: hasAiContext ? aiContextObj : undefined,
             relationships: [...propertyRelationships, ...outgoingRelationships],
@@ -836,7 +863,7 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
         setSavedSuccess(true);
         setTimeout(() => setSavedSuccess(false), 3000);
         return true;
-    }, [name, id, conceptType, description, properties, instructions, synonyms, outgoingRelationships, concept, onSaveConcept]);
+    }, [name, id, conceptType, description, extendsValues, properties, instructions, synonyms, outgoingRelationships, concept, onSaveConcept]);
 
     // Broadcast dirty state to parent
     useEffect(() => {
@@ -952,6 +979,26 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
                                 lineHeight: 1.45,
                             },
                         }}
+                    />
+
+                    <Autocomplete
+                        multiple
+                        freeSolo
+                        options={(model.ontology || []).map((c) => c.concept).filter((c) => c !== concept.concept)}
+                        value={extendsValues}
+                        onChange={(_e, newValue) => {
+                            setExtendsValues(newValue);
+                            setSavedSuccess(false);
+                        }}
+                        renderInput={(params) => (
+                            <TextField
+                                {...params}
+                                label="Extends (Supertypes)"
+                                placeholder="e.g. Capability, Any, String"
+                                size="small"
+                                fullWidth
+                            />
+                        )}
                     />
                 </Box>
             </Paper>

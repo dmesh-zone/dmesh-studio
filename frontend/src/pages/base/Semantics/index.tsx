@@ -508,7 +508,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         (changes: NodeChange<Node>[]) => {
             onNodesChange(changes);
             for (const change of changes) {
-                if (change.type === 'position' && change.position) {
+                if (change.type === 'position' && change.position && change.dragging === false) {
                     setNodePositions((prev) => ({
                         ...prev,
                         [change.id]: change.position!,
@@ -594,6 +594,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                         isExpandedView,
                         verbalizes: rel.verbalizes,
                         multiplicity: rel.multiplicity,
+                        requires: rel.requires,
                         sourceCardinality: card.source,
                         targetCardinality: card.target,
                         cardinalityNotation: card.notation,
@@ -609,6 +610,36 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                     style: {
                         stroke: isSelected ? '#3b82f6' : (isDark ? '#94a3b8' : '#8da4be'),
                         strokeWidth: isSelected ? 2.5 : 1.6,
+                    },
+                });
+            }
+
+            // Render inheritance (extends) edges between EntityType concepts
+            for (const parentConcept of conceptObj.extends || []) {
+                if (!entityNamesSet.has(parentConcept)) continue;
+                newEdges.push({
+                    id: `extends-${conceptObj.concept}-${parentConcept}`,
+                    source: conceptObj.concept,
+                    target: parentConcept,
+                    type: 'ontologyEdge',
+                    label: 'extends',
+                    animated: false,
+                    data: {
+                        isExpandedView,
+                        verbalizes: [`{${conceptObj.concept}} extends {${parentConcept}}`],
+                        isSelected: false,
+                        onSelectRelationship: handleSelectRelationship,
+                    },
+                    markerEnd: {
+                        type: MarkerType.ArrowClosed,
+                        color: isDark ? '#94a3b8' : '#8da4be',
+                        width: 14,
+                        height: 14,
+                    },
+                    style: {
+                        stroke: isDark ? '#94a3b8' : '#8da4be',
+                        strokeWidth: 1.6,
+                        strokeDasharray: '6 4',
                     },
                 });
             }

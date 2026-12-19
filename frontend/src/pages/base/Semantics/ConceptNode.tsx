@@ -390,7 +390,9 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 onSelectConcept?.(conceptObj.concept);
             }}
             sx={{
-                width: 200,
+                minWidth: isExpandedView ? 260 : 200,
+                width: isExpandedView ? 'max-content' : 200,
+                maxWidth: isExpandedView ? 420 : 200,
                 borderRadius: '6px',
                 bgcolor: isDark ? '#1e293b' : '#ffffff',
                 border: '1px solid',
@@ -484,6 +486,10 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                 <Box
                     className="header-actions"
                     sx={{
+                        position: 'absolute',
+                        right: 8,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: 0.1,
@@ -583,16 +589,22 @@ const ConceptNode = memo(({ data, selected }: NodeProps<any>) => {
                                         fontSize: '0.76rem',
                                         color: isDark ? '#f1f5f9' : '#1e293b',
                                         fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                                        whiteSpace: 'nowrap',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
                                     }}
                                 >
                                     {prop.name}
                                 </Typography>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, flexShrink: 1 }}>
                                     <Typography
                                         sx={{
                                             fontSize: '0.73rem',
                                             color: '#94a3b8',
                                             fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+                                            whiteSpace: 'nowrap',
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
                                         }}
                                     >
                                         {targetType}
