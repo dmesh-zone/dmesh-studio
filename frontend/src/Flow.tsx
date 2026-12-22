@@ -32,6 +32,8 @@ import RelationshipEdge from './RelationshipEdge';
 import { validateDataMeshOperations } from './ValidationService';
 import YAML from 'yaml';
 import { getTestDataUrlOverride, setTestDataUrlOverride, isTestConfigMode } from './utils/testConfig';
+import { parseTextInWorker } from './services/OperationalData';
+import { getCachedOperationalData, setCachedOperationalData } from './utils/operationalDataCache';
 import * as ObsSim from './ObsSimulation';
 
 import { Box, Typography, Radio, RadioGroup, FormControlLabel } from '@mui/material';
@@ -555,7 +557,7 @@ function Flow({ isExpanded = false }) {
 
     const [isResizing, setIsResizing] = React.useState(false);
 
-    const processDataMeshOperationsText = (text) => {
+    const processDataMeshOperationsText = async (text) => {
         setDataMeshOperationalDataRaw(text);
 
         // Check if response is HTML instead of YAML (common when file doesn't exist)
@@ -565,11 +567,16 @@ function Flow({ isExpanded = false }) {
 
         let parsed;
         try {
-            parsed = YAML.parse(text);
+            parsed = await parseTextInWorker(text);
         } catch (yamlErr) {
             throw new Error(`Invalid YAML format: ${yamlErr.message}`);
         }
 
+        applyParsedDataMeshOperations(parsed);
+        return parsed;
+    };
+
+    const applyParsedDataMeshOperations = (parsed) => {
         if (!parsed) {
             console.warn("Parsed dataMeshOperations is empty");
             setDataMeshOperationalData([]);
@@ -680,12 +687,34 @@ function Flow({ isExpanded = false }) {
             setError(null);
             try {
                 const normalizedUrl = normalizePath(dataMeshOperationsUrl);
+                let validator = '';
+                try {
+                    const headRes = await fetch(normalizedUrl, { method: 'HEAD' });
+                    if (headRes.ok) {
+                        validator = headRes.headers.get('etag') || headRes.headers.get('last-modified') || headRes.headers.get('content-length') || '';
+                        if (validator) {
+                            const cached = await getCachedOperationalData(normalizedUrl, validator);
+                            if (cached) {
+                                applyParsedDataMeshOperations(cached);
+                                setSelection({ id: null, kind: null });
+                                return;
+                            }
+                        }
+                    }
+                } catch {
+                    // HEAD not supported; proceed to GET
+                }
+
                 const response = await fetch(normalizedUrl);
                 if (!response.ok) {
                     throw new Error(`Failed to fetch dataMeshOperations from "${dataMeshOperationsUrl}" (normalized to "${normalizedUrl}") (${response.status} ${response.statusText}). Please check the URL in config.yaml.`);
                 }
+                const responseValidator = validator || response.headers.get('etag') || response.headers.get('last-modified') || response.headers.get('content-length') || '';
                 const text = await response.text();
-                processDataMeshOperationsText(text);
+                const parsed = await processDataMeshOperationsText(text);
+                if (responseValidator && parsed) {
+                    void setCachedOperationalData(normalizedUrl, responseValidator, parsed);
+                }
                 setSelection({ id: null, kind: null });
             } catch (err) {
                 console.error("Error loading dataMeshOperations:", err);
@@ -1176,6 +1205,14 @@ function Flow({ isExpanded = false }) {
         dataMeshOperations.filter(item => item.kind === 'DataProduct' || item.kind === 'DataContract'),
         [dataMeshOperations]);
 
+    const dataMeshNodeMap = React.useMemo(() => {
+        const map = new Map<string, any>();
+        for (const item of dataMeshNodes) {
+            if (item.id) map.set(`${item.kind}:${String(item.id)}`, item);
+        }
+        return map;
+    }, [dataMeshNodes]);
+
     // Filter nodes and edges based on selection
     const contractViewNodes = React.useMemo(() => {
         if (!selection.id || selection.kind !== 'DataContract') {
@@ -1183,23 +1220,27 @@ function Flow({ isExpanded = false }) {
         }
 
         // Helper to find nodes in the raw dataMeshOperations
-        const contractData = dataMeshNodes.find(n => String(n.id) === String(selection.id) && n.kind === 'DataContract');
+        const contractData = dataMeshNodeMap.get(`DataContract:${String(selection.id)}`);
 
         if (contractData) {
             const tech = contractData.customProperties?.find(p => p.property === 'technology')?.value;
 
             // Create nodes for schema elements
             if (contractData.schema && Array.isArray(contractData.schema)) {
+                const schemasToRender = selection.tableName
+                    ? contractData.schema.filter(s => s.name === selection.tableName || s.physicalName === selection.tableName)
+                    : contractData.schema;
+                const activeSchemas = schemasToRender.length > 0 ? schemasToRender : contractData.schema;
                 // 1. Dependency-aware sorting
                 // Tables with outbound FKs (sources) should be on the left
                 const adj = {};
                 const inDegree = {};
-                contractData.schema.forEach(s => {
+                activeSchemas.forEach(s => {
                     adj[s.name] = new Set();
                     inDegree[s.name] = 0;
                 });
 
-                contractData.schema.forEach(s => {
+                activeSchemas.forEach(s => {
                     const findTargets = (rels) => {
                         if (!rels) return;
                         rels.forEach(rel => {
@@ -1225,14 +1266,14 @@ function Flow({ isExpanded = false }) {
 
                 // Topological sort using Kahn's algorithm
                 const sortedSchema = [];
-                const queue = contractData.schema.filter(s => inDegree[s.name] === 0).map(s => s.name);
+                const queue = activeSchemas.filter(s => inDegree[s.name] === 0).map(s => s.name);
 
                 // Sort queue to maintain some stability
                 queue.sort();
 
                 while (queue.length > 0) {
                     const currentName = queue.shift();
-                    const fullTable = contractData.schema.find(table => table.name === currentName);
+                    const fullTable = activeSchemas.find(table => table.name === currentName);
                     if (fullTable) sortedSchema.push(fullTable);
 
                     const neighbors = Array.from(adj[currentName] || []);
@@ -1245,7 +1286,7 @@ function Flow({ isExpanded = false }) {
                 }
 
                 // Add any remaining tables (cycles or disconnected)
-                contractData.schema.forEach(s => {
+                activeSchemas.forEach(s => {
                     if (!sortedSchema.find(item => item.name === s.name)) {
                         sortedSchema.push(s);
                     }
@@ -1785,8 +1826,8 @@ function Flow({ isExpanded = false }) {
             }
         };
         const handleNavigateToNode = (e) => {
-            const { id, kind } = e.detail;
-            setSelection({ id, kind });
+            const { id, kind, tableName } = e.detail;
+            setSelection({ id, kind, ...(tableName ? { tableName } : {}) });
         };
 
         window.addEventListener('open-side-panel', handleOpenSidePanel);

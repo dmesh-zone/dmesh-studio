@@ -47,6 +47,7 @@ const DataContractNode = memo(({ data, _isConnectable }: any) => {
     const columnDqCount = data.schema?.[0]?.properties?.reduce((acc, col) => acc + (col.quality?.length || 0), 0) || 0;
     const tableDqCount = data.schema?.[0]?.quality?.length || 0;
     const dqCount = columnDqCount + tableDqCount;
+    const hasExamples = columns.some((col: any) => Array.isArray(col.examples) && col.examples.length > 0);
 
     // Helper to estimate panel width
     const getEstimatedWidth = (colCount, min = 400) => {
@@ -76,17 +77,56 @@ const DataContractNode = memo(({ data, _isConnectable }: any) => {
                 position: 'relative' // For absolute positioning if needed
             }}>
                 <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', marginBottom: description ? '4px' : '0' }}>
-                        {data.icon ? (
-                            <img
-                                src={data.icon}
-                                alt="icon"
-                                style={{ width: '20px', height: '20px', marginRight: '8px', objectFit: 'contain', filter: 'var(--node-icon-filter, none)' }}
-                            />
-                        ) : (
-                            <TableIcon />
-                        )}
-                        <span style={{ fontWeight: '700', fontSize: '14px' }}>{data.label}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: description ? '4px' : '0' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                            {data.icon ? (
+                                <img
+                                    src={data.icon}
+                                    alt="icon"
+                                    style={{ width: '20px', height: '20px', marginRight: '8px', objectFit: 'contain', filter: 'var(--node-icon-filter, none)' }}
+                                />
+                            ) : (
+                                <TableIcon />
+                            )}
+                            <span style={{ fontWeight: '700', fontSize: '14px' }}>{data.label}</span>
+                        </div>
+                        {data.schema && Array.isArray(data.schema) && data.schema.map((table, i) => (
+                            <div
+                                key={`table-pill-${i}`}
+                                style={{
+                                    padding: '2px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    width: '24px',
+                                    height: '24px',
+                                    marginLeft: '8px',
+                                    flexShrink: 0
+                                }}
+                                className="custom-chip custom-chip-interactive"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    const event = new CustomEvent('open-side-panel', {
+                                        detail: {
+                                            id: data.id,
+                                            type: 'data-contract-yaml',
+                                            content: data.originalData || data,
+                                            activeTable: table.physicalName || table.name
+                                        }
+                                    });
+                                    window.dispatchEvent(event);
+                                }}
+                                title={`View ${table.physicalName || table.name} Schema`}
+                            >
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                    <polyline points="14 2 14 8 20 8"></polyline>
+                                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                                    <polyline points="10 9 9 9 8 9"></polyline>
+                                </svg>
+                            </div>
+                        ))}
                     </div>
                     {description && (
                         <span style={{
@@ -189,43 +229,6 @@ const DataContractNode = memo(({ data, _isConnectable }: any) => {
                 flexWrap: 'wrap'
             }}>
 
-                {/* Table Documents Pills */}
-                {data.schema && data.schema.map((table, i) => (
-                    <div
-                        key={`table-pill-${i}`}
-                        style={{
-                            padding: '2px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            width: '24px',
-                            height: '24px'
-                        }}
-                        className="custom-chip custom-chip-interactive"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            const event = new CustomEvent('open-side-panel', {
-                                detail: {
-                                    id: data.id,
-                                    type: 'data-contract-yaml',
-                                    content: data.originalData || data,
-                                    activeTable: table.physicalName || table.name
-                                }
-                            });
-                            window.dispatchEvent(event);
-                        }}
-                        title={`View ${table.physicalName || table.name} Schema`}
-                    >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                            <polyline points="14 2 14 8 20 8"></polyline>
-                            <line x1="16" y1="13" x2="8" y2="13"></line>
-                            <line x1="16" y1="17" x2="8" y2="17"></line>
-                            <polyline points="10 9 9 9 8 9"></polyline>
-                        </svg>
-                    </div>
-                ))}
-
                 {(dqCount > 0) && (
                     <div
                         style={{
@@ -258,34 +261,36 @@ const DataContractNode = memo(({ data, _isConnectable }: any) => {
                     </div>
                 )}
 
-                <div
-                    style={{
-                        fontSize: '11px',
-                        padding: '2px 8px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px'
-                    }}
-                    className="custom-chip custom-chip-interactive"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        // Dispatch event to open side panel with Examples content
-                        const colCount = data.schema?.[0]?.properties?.length || 0;
-                        // Reduce multiplier to 150px per column to avoid excessive whitespace
-                        const estimatedWidth = getEstimatedWidth(colCount, 400);
+                {hasExamples && (
+                    <div
+                        style={{
+                            fontSize: '11px',
+                            padding: '2px 8px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                        }}
+                        className="custom-chip custom-chip-interactive"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            // Dispatch event to open side panel with Examples content
+                            const colCount = data.schema?.[0]?.properties?.length || 0;
+                            // Reduce multiplier to 150px per column to avoid excessive whitespace
+                            const estimatedWidth = getEstimatedWidth(colCount, 400);
 
-                        const event = new CustomEvent('open-side-panel', {
-                            detail: {
-                                type: 'examples',
-                                content: data.schema?.[0]?.properties || [],
-                                width: estimatedWidth
-                            }
-                        });
-                        window.dispatchEvent(event);
-                    }}
-                >
-                    Examples
-                </div>
+                            const event = new CustomEvent('open-side-panel', {
+                                detail: {
+                                    type: 'examples',
+                                    content: data.schema?.[0]?.properties || [],
+                                    width: estimatedWidth
+                                }
+                            });
+                            window.dispatchEvent(event);
+                        }}
+                    >
+                        Examples
+                    </div>
+                )}
             </div>
         </div>
     );

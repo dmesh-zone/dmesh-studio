@@ -32,7 +32,7 @@ test.describe('Data Contract navigation', () => {
 
             await expect(page.getByText(`⚠️ Test Mode: defaultDataMeshOperationalDataUrl = ${source.overrideUrl}`)).toBeVisible({ timeout: 15000 });
 
-            const dataContractBtn = page.getByText('Data Contract', { exact: true }).first();
+            const dataContractBtn = page.getByLabel('Data Contract').first();
             await expect(dataContractBtn).toBeVisible({ timeout: 15000 });
             await dataContractBtn.click();
 

@@ -4,6 +4,14 @@ All notable changes to **DMesh Studio** will be documented in this file.
 
 ---
 
+## 🚀 [v0.8.0] - 2026-12-22
+
+### ✨ New Features & Performance
+- **Performance:** Added Web Worker parsing (`dataParser.worker.ts`) with a `JSON.parse` fast-path, IndexedDB dataset caching (`operationalDataCache.ts`) keyed by `ETag`/`Last-Modified`/`Content-Length`, and `O(1)` `Map` lookups in `Flow.tsx`.
+- **Data Product & Contract Views:** Auto-sized `DataProductDetailNode` horizontally, replaced the `"Data Contract"` pill with a compact document icon, moved the `DataContractNode` document icon to the top right, filtered `/contract` view to the selected output port's table, and hid the **Examples** pill when no examples exist.
+
+---
+
 ## 🚀 [v0.7.0] - 2026-12-13
 
 ### ✨ New Features & Testing

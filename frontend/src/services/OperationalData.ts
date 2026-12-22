@@ -1,5 +1,31 @@
 import YAML from 'yaml';
 import { getTestDataUrlOverride } from '../utils/testConfig';
+import { getCachedOperationalData, setCachedOperationalData } from '../utils/operationalDataCache';
+
+export async function parseTextInWorker(text: string, isJson = false): Promise<any> {
+    if (typeof Worker === 'undefined') {
+        const trimmed = text.trimStart();
+        return (isJson || trimmed.startsWith('{') || trimmed.startsWith('['))
+            ? JSON.parse(text)
+            : YAML.parse(text);
+    }
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL('../workers/dataParser.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (e: MessageEvent<{ ok: boolean; data?: any; error?: string }>) => {
+            worker.terminate();
+            if (e.data.ok) {
+                resolve(e.data.data);
+            } else {
+                reject(new Error(e.data.error || 'Failed to parse operational data'));
+            }
+        };
+        worker.onerror = (err) => {
+            worker.terminate();
+            reject(err);
+        };
+        worker.postMessage({ text, isJson });
+    });
+}
 
 // Helper to normalize path
 const normalizePath = (path) => {
@@ -65,10 +91,34 @@ class OperationalData {
         if (this._dataMeshOpsCache) return this._dataMeshOpsCache;
         const configData = await this.getConfig();
         const url = normalizePath(getTestDataUrlOverride() || configData.defaultDataMeshOperationalDataUrl);
+
+        let validator = '';
+        try {
+            const headRes = await fetch(url, { method: 'HEAD' });
+            if (headRes.ok) {
+                validator = headRes.headers.get('etag') || headRes.headers.get('last-modified') || headRes.headers.get('content-length') || '';
+                if (validator) {
+                    const cached = await getCachedOperationalData(url, validator);
+                    if (cached) {
+                        this._dataMeshOpsCache = Array.isArray(cached) ? cached : [cached];
+                        return this._dataMeshOpsCache;
+                    }
+                }
+            }
+        } catch {
+            // HEAD not supported; proceed to GET
+        }
+
         const res = await fetch(url);
         if (!res.ok) throw new Error(`Failed to load dataMeshOperations from ${url}`);
+        const responseValidator = validator || res.headers.get('etag') || res.headers.get('last-modified') || res.headers.get('content-length') || '';
+        const isJson = url.endsWith('.json') || (res.headers.get('content-type') || '').includes('application/json');
         const text = await res.text();
-        const data = YAML.parse(text);
+        const data = await parseTextInWorker(text, isJson);
+
+        if (responseValidator) {
+            void setCachedOperationalData(url, responseValidator, data);
+        }
         
         this._dataMeshOpsCache = Array.isArray(data) ? data : [data];
         return this._dataMeshOpsCache;
