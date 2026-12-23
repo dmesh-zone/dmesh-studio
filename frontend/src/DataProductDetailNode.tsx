@@ -26,7 +26,7 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
             boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
             minWidth: '300px',
             width: 'max-content',
-            maxWidth: '560px',
+            maxWidth: '380px',
             fontFamily: 'var(--font-family, inherit)'
         }}>
             <div style={{
@@ -113,7 +113,7 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
                             {data.label}
                         </div>
                         {data.description && (
-                            <div style={{ fontSize: '13px', color: 'var(--m3-on-surface-variant, #4b5563)', marginTop: '6px', lineHeight: '1.4', wordBreak: 'break-word' }}>
+                            <div style={{ fontSize: '13px', color: 'var(--m3-on-surface-variant, #4b5563)', marginTop: '6px', lineHeight: '1.4', whiteSpace: 'normal', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                                 {data.description}
                             </div>
                         )}
