@@ -53,13 +53,17 @@ const normalizePath = (path) => {
 
 class OperationalData {
     static _configCache: any = null;
+    static _configPromise: Promise<any> | null = null;
     static _dataMeshOpsCache: any = null;
+    static _dataMeshOpsPromises = new Map<string, Promise<any>>();
     static _mockOpsState: any = null;
 
     static async getConfig() {
         if (this._configCache) return this._configCache;
+        if (this._configPromise) return this._configPromise;
 
-        try {
+        this._configPromise = (async () => {
+            try {
             const configRes = await fetch(normalizePath(`/config/base/config.yaml?t=${Date.now()}`));
             if (!configRes.ok) throw new Error('Failed to load config/base/config.yaml');
             const configText = await configRes.text();
@@ -84,7 +88,11 @@ class OperationalData {
         } catch (err) {
             console.error('OperationalData.getConfig error:', err);
             throw err;
+        } finally {
+            this._configPromise = null;
         }
+        })();
+        return this._configPromise;
     }
 
     static async getDataMeshOperations() {
@@ -92,7 +100,12 @@ class OperationalData {
         const configData = await this.getConfig();
         const url = normalizePath(getTestDataUrlOverride() || configData.defaultDataMeshOperationalDataUrl);
 
-        let validator = '';
+        const existing = this._dataMeshOpsPromises.get(url);
+        if (existing) return existing;
+
+        const promise = (async () => {
+            try {
+                let validator = '';
         try {
             const headRes = await fetch(url, { method: 'HEAD' });
             if (headRes.ok) {
@@ -120,8 +133,15 @@ class OperationalData {
             void setCachedOperationalData(url, responseValidator, data);
         }
         
-        this._dataMeshOpsCache = Array.isArray(data) ? data : [data];
-        return this._dataMeshOpsCache;
+                this._dataMeshOpsCache = Array.isArray(data) ? data : [data];
+                return this._dataMeshOpsCache;
+            } finally {
+                this._dataMeshOpsPromises.delete(url);
+            }
+        })();
+
+        this._dataMeshOpsPromises.set(url, promise);
+        return promise;
     }
 
     static async DataProducts(tierFilter = null) {

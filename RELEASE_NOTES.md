@@ -4,6 +4,20 @@ All notable changes to **DMesh Studio** will be documented in this file.
 
 ---
 
+## 🚀 [v0.9.0] - 2026-12-30
+
+### ✨ New Features & Performance
+- **Env-Scoped Loading:** Added `dataMeshOperationalDataEnvQueryParam` support in `Flow.tsx` to fetch only the active environment when configured.
+- **In-Flight Request Deduplication:** Added promise deduplication in `OperationalData.ts` for `getConfig()` and `getDataMeshOperations()` to prevent duplicate fetches on React StrictMode / concurrent mounts.
+- **Data Contract Search & Pagination:** Added `filterContractSchema` (`contractSchemaSearch.ts`) and a contract-level search box in `Flow.tsx` that filters columns in `DataContractNode.tsx` (hiding non-matching columns and highlighting matches), plus 10-property pagination (`Show N more...` / `Show less`) and `/schema/{schema.name}` URL support.
+- **Data Product Table Filter & Pagination:** Added a table filter in `/dataproduct` view (`Flow.tsx` + `DataProductDetailNode.tsx`) that hides non-matching tables, highlights matches in light yellow, and paginates output-port tables at 10 items (`Show N more...` / `Show less`).
+
+### 🐛 Bug Fixes
+- **Data Mesh Lineage:** Fixed `DataProductVisual.tsx` reading consumer tier from `consumerNode.type` instead of `consumerProps.type`.
+- **Data Product Detail:** Wrapped `description.purpose` text inside `DataProductDetailNode.tsx` (`maxWidth: 380px`) to prevent overlapping neighboring nodes.
+
+---
+
 ## 🚀 [v0.8.0] - 2026-12-22
 
 ### ✨ New Features & Performance

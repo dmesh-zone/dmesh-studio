@@ -40,6 +40,7 @@ import { Box, Typography, Radio, RadioGroup, FormControlLabel } from '@mui/mater
 import DomainSelectorWidget from './components/base/DomainSelectorWidget';
 import EnvironmentSelectorWidget from './components/base/EnvironmentSelectorWidget';
 import DataProductSearchWidget from './components/base/DataProductSearchWidget';
+import { filterContractSchema } from './utils/contractSchemaSearch';
 import DataProductVisual from './DataProductVisual';
 import DataContractVisual from './DataContractVisual';
 import DataUsageAgreementVisual from './DataUsageAgreementVisual';
@@ -239,8 +240,9 @@ function Flow({ isExpanded = false }) {
 
             if (isContractId) {
                 const urlContractId = parts[6];
-                if (selection.id !== urlContractId) {
-                    setSelection({ id: urlContractId, kind: 'DataContract' });
+                const urlTableName = parts[7] === 'schema' && parts[8] ? decodeURIComponent(parts[8]) : undefined;
+                if (selection.id !== urlContractId || selection.tableName !== urlTableName) {
+                    setSelection({ id: urlContractId, kind: 'DataContract', ...(urlTableName ? { tableName: urlTableName } : {}) });
                 }
             } else if (isContracts) {
                 // User wants the contracts for this data product. 
@@ -349,7 +351,8 @@ function Flow({ isExpanded = false }) {
             } else if (selection.kind === 'DataContract') {
                 const producerNode = dataMeshOperations.find(n => n.kind === 'DataProduct' && n.outputPorts?.some(p => String(p.contractId) === String(selection.id)));
                 if (producerNode) {
-                    const expectedPath = `/mesh/domain/${producerNode.domain}/dataproduct/${producerNode.id}/contract/${selection.id}`;
+                    const schemaSuffix = selection.tableName ? `/schema/${encodeURIComponent(selection.tableName)}` : '';
+                    const expectedPath = `/mesh/domain/${producerNode.domain}/dataproduct/${producerNode.id}/contract/${selection.id}${schemaSuffix}`;
                     if (location.pathname !== expectedPath || paramsChanged) {
                         navigate(`${expectedPath}${searchPart}`, { replace: true });
                     }
@@ -576,6 +579,11 @@ function Flow({ isExpanded = false }) {
         return parsed;
     };
 
+    const [contractSearchQuery, setContractSearchQuery] = React.useState('');
+    React.useEffect(() => {
+        setContractSearchQuery('');
+    }, [selection.id, selection.kind]);
+
     const applyParsedDataMeshOperations = (parsed) => {
         if (!parsed) {
             console.warn("Parsed dataMeshOperations is empty");
@@ -686,7 +694,12 @@ function Flow({ isExpanded = false }) {
             setIsLoading(true);
             setError(null);
             try {
-                const normalizedUrl = normalizePath(dataMeshOperationsUrl);
+                let normalizedUrl = normalizePath(dataMeshOperationsUrl);
+                const envQueryParam = config?.dataMeshOperationalDataEnvQueryParam;
+                if (envQueryParam && selectedEnv) {
+                    const sep = normalizedUrl.includes('?') ? '&' : '?';
+                    normalizedUrl = `${normalizedUrl}${sep}${encodeURIComponent(envQueryParam)}=${encodeURIComponent(selectedEnv)}`;
+                }
                 let validator = '';
                 try {
                     const headRes = await fetch(normalizedUrl, { method: 'HEAD' });
@@ -727,7 +740,7 @@ function Flow({ isExpanded = false }) {
         };
 
         fetchDataMeshOperations();
-    }, [dataMeshOperationsUrl]);
+    }, [dataMeshOperationsUrl, config?.dataMeshOperationalDataEnvQueryParam, selectedEnv]);
 
 
 
@@ -1227,10 +1240,14 @@ function Flow({ isExpanded = false }) {
 
             // Create nodes for schema elements
             if (contractData.schema && Array.isArray(contractData.schema)) {
-                const schemasToRender = selection.tableName
-                    ? contractData.schema.filter(s => s.name === selection.tableName || s.physicalName === selection.tableName)
+                const matchedPortName = selection.tableName || dataMeshNodes
+                    .find(n => n.kind === 'DataProduct' && n.outputPorts?.some(p => String(p.contractId) === String(selection.id)))
+                    ?.outputPorts?.find(p => String(p.contractId) === String(selection.id))?.name;
+                const schemasToRender = matchedPortName
+                    ? contractData.schema.filter(s => s.name === matchedPortName || s.physicalName === matchedPortName)
                     : contractData.schema;
-                const activeSchemas = schemasToRender.length > 0 ? schemasToRender : contractData.schema;
+                const baseSchemas = schemasToRender.length > 0 ? schemasToRender : contractData.schema;
+                const activeSchemas = filterContractSchema(baseSchemas, contractSearchQuery);
                 // 1. Dependency-aware sorting
                 // Tables with outbound FKs (sources) should be on the left
                 const adj = {};
@@ -1335,6 +1352,7 @@ function Flow({ isExpanded = false }) {
                             label: schemaElement.physicalName || schemaElement.name || `Schema ${index + 1}`,
                             banner: 'DATA CONTRACT',
                             bannerColor: '#e5e7eb',
+                    searchQuery: contractSearchQuery,
                             icon: normalizePath(config.iconMap[tableTech] || config.iconMap['table'] || config.iconMap[tech] || config.iconMap['dataProduct']),
                             // Add a stable ID for handles to reference
                             tableName: schemaElement.name,
@@ -1359,13 +1377,14 @@ function Flow({ isExpanded = false }) {
                     label: contractData.physicalName || contractData.name || String(selection.id),
                     banner: 'DATA CONTRACT',
                     bannerColor: '#e5e7eb',
+                    searchQuery: contractSearchQuery,
                     icon: normalizePath(config.iconMap[firstSchemaTech] || config.iconMap['table'] || config.iconMap[tech] || config.iconMap['dataProduct']),
                 }
             };
             return [centralNode];
         }
         return null;
-    }, [selection, dataMeshNodes, config]);
+    }, [selection, dataMeshNodes, dataMeshNodeMap, config, contractSearchQuery]);
 
     // Create edges for foreign key relationships in contract view
     const contractViewEdges = React.useMemo(() => {
@@ -1508,6 +1527,7 @@ function Flow({ isExpanded = false }) {
             data: {
                 ...selectedNode.data,
                 subtitle: config?.domainNameCustomisation?.[selectedNode.data.originalData?.domain] || selectedNode.data.originalData?.domain || selectedNode.data.subtitle,
+                tableFilter: contractSearchQuery,
                 // Add outputPorts from original dataMeshNodes if available, enriched with icon
                 outputPorts: dataMeshNodes.find(n => String(n.id) === String(selection.id) && n.kind === 'DataProduct')?.outputPorts?.map(port => {
                     let portIcon = null;
@@ -2331,6 +2351,14 @@ function Flow({ isExpanded = false }) {
                         <DataProductSearchWidget
                             filterText={globalFilterText}
                             onFilterChange={setGlobalFilterText}
+                        />
+                    )}
+                    {(selection.kind === 'DataContract' || selection.kind === 'DataProduct') && (
+                        <DataProductSearchWidget
+                            filterText={contractSearchQuery}
+                            onFilterChange={setContractSearchQuery}
+                            placeholder={selection.kind === 'DataProduct' ? 'Filter tables...' : 'Search columns...'}
+                            ariaLabel={selection.kind === 'DataProduct' ? 'Filter tables' : 'Search columns'}
                         />
                     )}
 

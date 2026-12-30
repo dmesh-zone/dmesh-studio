@@ -18,6 +18,7 @@ import React, { memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
 
 const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
+    const [showAllPorts, setShowAllPorts] = React.useState(false);
     return (
         <div style={{
             border: '1px solid var(--m3-outline-variant, #e5e7eb)',
@@ -132,15 +133,23 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
                     />
                 </div>
 
-                {data.outputPorts && data.outputPorts.length > 0 && (
+                {data.outputPorts && data.outputPorts.length > 0 && (() => {
+                    const q = (data.tableFilter || '').trim().toLowerCase();
+                    const filteredPorts = q
+                        ? data.outputPorts.filter((p: any) => (p.name || '').toLowerCase().includes(q))
+                        : data.outputPorts;
+                    const visiblePorts = (showAllPorts || q) ? filteredPorts : filteredPorts.slice(0, 10);
+                    return (
                     <div style={{ marginTop: '12px', borderTop: '1px solid var(--m3-outline-variant, #f3f4f6)', paddingTop: '8px' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            {data.outputPorts.map((port, index) => (
+                            {visiblePorts.map((port, index) => (
                                 <div key={index} style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
                                     alignItems: 'center',
-                                    padding: '4px 0',
+                                    padding: '4px 6px',
+                                    borderRadius: '4px',
+                                    background: q ? 'rgba(250, 204, 21, 0.25)' : undefined,
                                     borderBottom: '1px solid var(--m3-surface-variant, #f9fafb)'
                                 }}>
                                     <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -209,8 +218,28 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
                                 </div>
                             ))}
                         </div>
+                        {!q && filteredPorts.length > 10 && (
+                            <div
+                                className="nodrag"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowAllPorts((prev) => !prev);
+                                }}
+                                style={{
+                                    padding: '6px 0 2px',
+                                    fontSize: '11px',
+                                    fontWeight: 600,
+                                    color: 'var(--m3-primary, #2563eb)',
+                                    cursor: 'pointer',
+                                    textAlign: 'center',
+                                }}
+                            >
+                                {showAllPorts ? 'Show less' : `Show ${filteredPorts.length - 10} more...`}
+                            </div>
+                        )}
                     </div>
-                )}
+                    );
+                })()}
             </div>
         </div>
     );

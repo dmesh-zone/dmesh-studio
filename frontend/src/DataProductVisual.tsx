@@ -301,7 +301,7 @@ export default function DataProductVisual({ data, dataMeshOperations = [] }) {
                                                     consumerName = consumerNode.name;
                                                 }
                                                 
-                                                const tierProp = consumerProps.type;
+                                                const tierProp = consumerNode.type;
                                                 if (tierProp) {
                                                     consumerTier = tierProp;
                                                 }

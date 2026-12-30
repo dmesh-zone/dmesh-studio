@@ -31,6 +31,7 @@ const KeyIcon = () => (
 );
 
 const DataContractNode = memo(({ data, _isConnectable }: any) => {
+    const [showAllCols, setShowAllCols] = React.useState(false);
     if (!data) return <div>No data</div>;
     // Ensure description is a string or handle object safely
     const description = typeof data.description === 'object' ? (data.description.purpose || JSON.stringify(data.description)) : data.description;
@@ -146,13 +147,26 @@ const DataContractNode = memo(({ data, _isConnectable }: any) => {
             {/* Schema Columns */}
             <div style={{ padding: '0' }}>
                 {data.schema && Array.isArray(data.schema) ? (
-                    data.schema.map((table, tableIndex) => (
+                    data.schema.map((table, tableIndex) => {
+                        const q = (data.searchQuery || '').trim().toLowerCase();
+                        const allCols = (table.columns || table.properties || []).filter((col: any) => {
+                            if (!q) return true;
+                            const colName = (col.physicalName || col.name || '').toLowerCase();
+                            return colName.includes(q);
+                        });
+                        const visibleCols = showAllCols ? allCols : allCols.slice(0, 10);
+                        return (
                         <div key={tableIndex}>
                             {/* Show table name if multiple tables exist or just for clarity */}
-                            {(table.columns || table.properties) && (table.columns || table.properties).map((col, index) => (
+                            {visibleCols.map((col, index) => {
+                                const q = (data.searchQuery || '').trim().toLowerCase();
+                                const colName = (col.physicalName || col.name || '').toLowerCase();
+                                const isMatch = Boolean(q && colName.includes(q));
+                                return (
                                 <div key={index} style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
+                                    background: isMatch ? 'rgba(250, 204, 21, 0.25)' : undefined,
                                     alignItems: 'center',
                                     padding: '8px 16px',
                                     borderBottom: '1px solid var(--m3-surface-variant, #f1f5f9)',
@@ -207,9 +221,31 @@ const DataContractNode = memo(({ data, _isConnectable }: any) => {
                                     </div>
                                     <span style={{ color: 'var(--m3-outline, #94a3b8)', fontFamily: 'monospace' }}>{col.logicalType}</span>
                                 </div>
-                            ))}
+                                );
+                            })}
+                            {allCols.length > 10 && (
+                                <div
+                                    className="nodrag"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setShowAllCols((prev) => !prev);
+                                    }}
+                                    style={{
+                                        padding: '6px 16px',
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        color: 'var(--m3-primary, #2563eb)',
+                                        cursor: 'pointer',
+                                        borderTop: '1px solid var(--m3-outline-variant, #f1f5f9)',
+                                        textAlign: 'center',
+                                    }}
+                                >
+                                    {showAllCols ? 'Show less' : `Show ${allCols.length - 10} more...`}
+                                </div>
+                            )}
                         </div>
-                    ))
+                        );
+                    })
                 ) : (
                     <div style={{ padding: '12px 16px', color: 'var(--m3-outline, #94a3b8)', fontSize: '12px', fontStyle: 'italic' }}>
                         No schema defined
