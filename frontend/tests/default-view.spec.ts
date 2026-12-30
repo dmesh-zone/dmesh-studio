@@ -5,6 +5,11 @@ test.describe('Default Data Mesh view', () => {
     for (const source of DATA_SOURCES) {
         test(`renders Data Mesh nodes on default view (${source.label})`, async ({ page, request }, testInfo) => {
             test.skip(source.dynamicOnly && testInfo.project.name !== 'playright-run-inc-dynamic', 'Dynamic data test only runs in playright-run-inc-dynamic');
+            const errors: string[] = [];
+            page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+            page.on('console', (msg) => {
+                if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+            });
 
             await applyDataSourceOverride(page, source);
             const { products } = await fetchOperationalData(request, source);
@@ -21,6 +26,7 @@ test.describe('Default Data Mesh view', () => {
             await expect(breadcrumb).toContainText('Home');
             await expect(breadcrumb).toContainText('Data Mesh');
 
+            expect(errors, `Browser errors: ${errors.join(' | ')}`).toEqual([]);
             await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15000 });
         });
     }

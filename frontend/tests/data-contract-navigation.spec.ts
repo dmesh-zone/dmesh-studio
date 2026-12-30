@@ -18,26 +18,35 @@ test.describe('Data Contract navigation', () => {
             await applyDataSourceOverride(page, source);
             const { products, contracts } = await fetchOperationalData(request, source);
 
-            const targetProduct = products.find((p) => p.outputPorts?.some((port) => port.contractId));
-            expect(targetProduct, 'Expected at least one DataProduct with an outputPort.contractId').toBeTruthy();
+            const targetProduct = products.find((p) =>
+                p.outputPorts?.some((port) => port.contractId && contracts.some((c) => c.id === port.contractId))
+            );
+            expect(targetProduct, 'Expected at least one DataProduct with a matching DataContract').toBeTruthy();
 
-            const targetPort = targetProduct!.outputPorts!.find((port) => port.contractId)!;
+            const targetPort = targetProduct!.outputPorts!.find(
+                (port) => port.contractId && contracts.some((c) => c.id === port.contractId)
+            )!;
             const contractId = targetPort.contractId!;
             const targetContract = contracts.find((c) => c.id === contractId);
             const expectedSchemaName = targetContract?.schema?.[0]?.name || targetPort.name;
             const env = targetProduct!.environment || 'Prod';
             const otherProduct = products.find((p) => p.id !== targetProduct!.id && p.name);
 
-            await page.goto(`/mesh/domain/${targetProduct!.domain}/dataproduct/${targetProduct!.id}?env=${encodeURIComponent(env)}&domains=*`);
-
+            await page.goto(`/mesh?env=${encodeURIComponent(env)}&domains=*`);
             await expect(page.getByText(`⚠️ Test Mode: defaultDataMeshOperationalDataUrl = ${source.overrideUrl}`)).toBeVisible({ timeout: 15000 });
+
+            const productNode = page.locator(`.react-flow__node[data-id="${targetProduct!.id}"]`);
+            await expect(productNode).toBeVisible({ timeout: 15000 });
+            const portsBtn = productNode.getByText(/\d+\s+Ports?$/i);
+            await expect(portsBtn).toBeVisible({ timeout: 15000 });
+            await portsBtn.click();
 
             const dataContractBtn = page.locator('[aria-label="Data Contract"]').first();
             await expect(dataContractBtn).toBeVisible({ timeout: 15000 });
             await dataContractBtn.click();
 
             await expect(page).toHaveURL(
-                new RegExp(`/mesh/domain/${targetProduct!.domain}/dataproduct/${targetProduct!.id}/contract/${contractId}`)
+                new RegExp(`/mesh/domain/${targetProduct!.domain}/dataproduct/${targetProduct!.id}/contract/${contractId}/schema/`)
             );
             await expect(page.getByRole('button', { name: 'Back to Data Product' })).toBeVisible();
 

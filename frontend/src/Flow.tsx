@@ -188,7 +188,7 @@ function Flow({ isExpanded = false }) {
                 }
 
                 // Validate required fields
-                if (!data.defaultDataMeshOperationalDataUrl) {
+                if (!getTestDataUrlOverride() && !data.defaultDataMeshOperationalDataUrl) {
                     setConfigError('config.yaml is missing required field "defaultDataMeshOperationalDataUrl". Please add this field with the path to your data mesh operations YAML file.');
                     return;
                 }

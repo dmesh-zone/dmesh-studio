@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { DATA_SOURCES, applyDataSourceOverride } from './testDataSources';
 
 const BASE_PAGES = [
     { name: 'Data Mesh', expectedText: 'Data Mesh' },
@@ -13,6 +14,7 @@ test.describe('Base page navigation', () => {
             const pageErrors: string[] = [];
             page.on('pageerror', (err) => pageErrors.push(err.message));
 
+            await applyDataSourceOverride(page, DATA_SOURCES[0]);
             await page.goto('/');
             await expect(page.locator('#root')).not.toBeEmpty({ timeout: 10000 });
             await page.getByText(target.name, { exact: true }).first().click();
