@@ -310,8 +310,8 @@ function Flow({ isExpanded = false }) {
         }
 
         const currentDomains = params.get('domains') || '';
-        const expectedDomains = (selectedDomains.length === 0 || (availableDomains.length > 0 && selectedDomains.length === availableDomains.length)) 
-            ? '*' 
+        const expectedDomains = (selectedDomains.length === 0 || (availableDomains.length > 0 && selectedDomains.length === availableDomains.length))
+            ? '*'
             : selectedDomains.join(',');
 
         if (currentDomains !== expectedDomains) {
@@ -874,233 +874,233 @@ function Flow({ isExpanded = false }) {
                 domainColorMap[domain] = `var(--domain-palette-${String((index % 12) + 1).padStart(2, '0')})`;
             });
 
-        // Reset counters for layout - track Y position by columnNumber instead of tier
-        // This ensures that if multiple tiers share the same columnNumber, they don't overlap
-        const columnY = {};
-        Object.keys(config.tiers || {}).forEach(tierKey => {
-            const tierConfig = config.tiers[tierKey];
-            const colNum = tierConfig.columnNumber !== undefined ? tierConfig.columnNumber : 1;
-            if (columnY[colNum] === undefined) {
-                columnY[colNum] = compactMode ? 80 : 0;
-            }
-        });
-
-        const initialNodes = dataMeshNodes
-            .filter(node => node.kind === 'DataProduct')
-            .filter(node => {
-                if (observeMode && hideHealthy) {
-                    const healthStatus = deriveStatus(node.id, activeDimension);
-                    return healthStatus !== 'healthy' && healthStatus !== 'unknown';
+            // Reset counters for layout - track Y position by columnNumber instead of tier
+            // This ensures that if multiple tiers share the same columnNumber, they don't overlap
+            const columnY = {};
+            Object.keys(config.tiers || {}).forEach(tierKey => {
+                const tierConfig = config.tiers[tierKey];
+                const colNum = tierConfig.columnNumber !== undefined ? tierConfig.columnNumber : 1;
+                if (columnY[colNum] === undefined) {
+                    columnY[colNum] = compactMode ? 80 : 0;
                 }
-                return true;
-            })
-            .map(node => {
-                const tier = node.type;
-                const technology = node.customProperties?.find(p => p.property === 'technology')?.value;
-                const businessName = node.customProperties?.find(p => p.property === 'dataProductBusinessName')?.value;
+            });
 
-                // Get tier config
-                const tierConfig = config.tiers?.[tier] || {};
-                const safeTier = tier || 'default';
-                const color = tierConfig.color || `var(--tier-${safeTier}-color, #bfdbfe)`;
-                const banner = tierConfig.label || 'DATA PRODUCT';
-                const bannerColor = tierConfig.bannerColor || `var(--tier-${safeTier}-banner, #93c5fd)`;
+            const initialNodes = dataMeshNodes
+                .filter(node => node.kind === 'DataProduct')
+                .filter(node => {
+                    if (observeMode && hideHealthy) {
+                        const healthStatus = deriveStatus(node.id, activeDimension);
+                        return healthStatus !== 'healthy' && healthStatus !== 'unknown';
+                    }
+                    return true;
+                })
+                .map(node => {
+                    const tier = node.type;
+                    const technology = node.customProperties?.find(p => p.property === 'technology')?.value;
+                    const businessName = node.customProperties?.find(p => p.property === 'dataProductBusinessName')?.value;
 
-                // Background Color Logic (Domain based)
-                const backgroundColor = domainColorMap[node.domain] || color;
+                    // Get tier config
+                    const tierConfig = config.tiers?.[tier] || {};
+                    const safeTier = tier || 'default';
+                    const color = tierConfig.color || `var(--tier-${safeTier}-color, #bfdbfe)`;
+                    const banner = tierConfig.label || 'DATA PRODUCT';
+                    const bannerColor = tierConfig.bannerColor || `var(--tier-${safeTier}-banner, #93c5fd)`;
 
-                // Auto-layout Logic - Calculate X position from columnNumber
-                // Use 450px spacing between columns to prevent overlap
-                // columnNumber starts at 1, so subtract 1 for 0-based positioning
-                const COLUMN_SPACING = 450;
-                const NODE_WIDTH = 320; // Consistent width for all nodes
-                const NODE_HEIGHT = compactMode ? 40 : 120; // Fixed height for consistency
-                const VERTICAL_GAP = compactMode ? (NODE_HEIGHT / 2) : 40; // Space between nodes
-                const VERTICAL_STEP = NODE_HEIGHT + VERTICAL_GAP;
+                    // Background Color Logic (Domain based)
+                    const backgroundColor = domainColorMap[node.domain] || color;
 
-                const columnNumber = tierConfig.columnNumber !== undefined ? tierConfig.columnNumber : 1;
-                const x = (columnNumber - 1) * COLUMN_SPACING;
+                    // Auto-layout Logic - Calculate X position from columnNumber
+                    // Use 450px spacing between columns to prevent overlap
+                    // columnNumber starts at 1, so subtract 1 for 0-based positioning
+                    const COLUMN_SPACING = 450;
+                    const NODE_WIDTH = 320; // Consistent width for all nodes
+                    const NODE_HEIGHT = compactMode ? 40 : 120; // Fixed height for consistency
+                    const VERTICAL_GAP = compactMode ? (NODE_HEIGHT / 2) : 40; // Space between nodes
+                    const VERTICAL_STEP = NODE_HEIGHT + VERTICAL_GAP;
 
-                // Track Y position by columnNumber, not by tier
-                // This allows multiple tiers in the same column to stack vertically
-                const y = columnY[columnNumber] !== undefined ? columnY[columnNumber] : 0;
+                    const columnNumber = tierConfig.columnNumber !== undefined ? tierConfig.columnNumber : 1;
+                    const x = (columnNumber - 1) * COLUMN_SPACING;
 
-                if (columnY[columnNumber] !== undefined) {
-                    columnY[columnNumber] += VERTICAL_STEP;
-                }
+                    // Track Y position by columnNumber, not by tier
+                    // This allows multiple tiers in the same column to stack vertically
+                    const y = columnY[columnNumber] !== undefined ? columnY[columnNumber] : 0;
 
-                // Observability Data
-                const healthStatus = observeMode ? deriveStatus(node.id, activeDimension || 'Any') : null;
-                const metrics = metricsMap.get(node.id);
-                let pips = null;
-                if (observeMode && availableDimensions) {
-                    pips = {};
-                    availableDimensions.forEach(dim => {
-                        if (dim !== 'Any') {
-                            pips[dim] = deriveStatus(node.id, dim);
-                        }
+                    if (columnY[columnNumber] !== undefined) {
+                        columnY[columnNumber] += VERTICAL_STEP;
+                    }
+
+                    // Observability Data
+                    const healthStatus = observeMode ? deriveStatus(node.id, activeDimension || 'Any') : null;
+                    const metrics = metricsMap.get(node.id);
+                    let pips = null;
+                    if (observeMode && availableDimensions) {
+                        pips = {};
+                        availableDimensions.forEach(dim => {
+                            if (dim !== 'Any') {
+                                pips[dim] = deriveStatus(node.id, dim);
+                            }
+                        });
+                    }
+
+                    return {
+                        id: node.id,
+                        type: 'selectorNode',
+                        data: {
+                            id: node.id,
+                            color: color,
+                            label: businessName || node.name,
+                            banner: banner,
+                            bannerColor: bannerColor,
+                            backgroundColor: backgroundColor,
+                            subtitle: (showDomainLabels || !compactMode) ? (config?.domainNameCustomisation?.[node.domain] || node.domain) : null,
+                            description: (compactMode || showDescriptionsExpanded) ? (node.description?.purpose || (typeof node.description === 'string' ? node.description : '')) : null,
+                            icon: normalizePath(config.iconMap[technology] || (node.kind === 'DataContract' ? config.iconMap['table'] : config.iconMap['dataproduct'])),
+                            hasOutputPorts: node.outputPorts && node.outputPorts.length > 0,
+                            outputPortCount: node.outputPorts ? node.outputPorts.length : 0,
+                            originalData: node, // Pass full source data for YAML view
+                            // Observability props
+                            observeMode,
+                            compactMode,
+                            activeDimension,
+                            healthStatus,
+                            pips,
+                            isSelected: drillNodeId === node.id,
+                            availableDimensions,
+                            metrics
+                        },
+                        position: { x, y }
+                    };
+                });
+
+            const activeNodeIds = new Set(initialNodes.map(n => n.id));
+
+            // Find full upstream and downstream chains for hover highlighting
+            const connectedEdgeIds = new Set();
+            if (hoveredNodeId) {
+                const adjUp = {};
+                const adjDown = {};
+                dataMeshEdges.forEach(e => {
+                    const p = e.provider.dataProductId;
+                    const c = e.consumer.dataProductId;
+                    if (!adjDown[p]) adjDown[p] = [];
+                    adjDown[p].push({ eId: e.id, t: c });
+                    if (!adjUp[c]) adjUp[c] = [];
+                    adjUp[c].push({ eId: e.id, t: p });
+                });
+
+                const visitedUp = new Set();
+                let queue = [hoveredNodeId];
+                visitedUp.add(hoveredNodeId);
+                while (queue.length) {
+                    const curr = queue.shift();
+                    (adjUp[curr] || []).forEach(({ eId, t }) => {
+                        connectedEdgeIds.add(eId);
+                        if (!visitedUp.has(t)) { visitedUp.add(t); queue.push(t); }
                     });
                 }
 
-                return {
-                    id: node.id,
-                    type: 'selectorNode',
-                    data: {
-                        id: node.id,
-                        color: color,
-                        label: businessName || node.name,
-                        banner: banner,
-                        bannerColor: bannerColor,
-                        backgroundColor: backgroundColor,
-                        subtitle: (showDomainLabels || !compactMode) ? (config?.domainNameCustomisation?.[node.domain] || node.domain) : null,
-                        description: (compactMode || showDescriptionsExpanded) ? (node.description?.purpose || (typeof node.description === 'string' ? node.description : '')) : null,
-                        icon: normalizePath(config.iconMap[technology] || (node.kind === 'DataContract' ? config.iconMap['table'] : config.iconMap['dataproduct'])),
-                        hasOutputPorts: node.outputPorts && node.outputPorts.length > 0,
-                        outputPortCount: node.outputPorts ? node.outputPorts.length : 0,
-                        originalData: node, // Pass full source data for YAML view
-                        // Observability props
-                        observeMode,
-                        compactMode,
-                        activeDimension,
-                        healthStatus,
-                        pips,
-                        isSelected: drillNodeId === node.id,
-                        availableDimensions,
-                        metrics
-                    },
-                    position: { x, y }
-                };
-            });
-
-        const activeNodeIds = new Set(initialNodes.map(n => n.id));
-
-        // Find full upstream and downstream chains for hover highlighting
-        const connectedEdgeIds = new Set();
-        if (hoveredNodeId) {
-            const adjUp = {};
-            const adjDown = {};
-            dataMeshEdges.forEach(e => {
-                const p = e.provider.dataProductId;
-                const c = e.consumer.dataProductId;
-                if (!adjDown[p]) adjDown[p] = [];
-                adjDown[p].push({ eId: e.id, t: c });
-                if (!adjUp[c]) adjUp[c] = [];
-                adjUp[c].push({ eId: e.id, t: p });
-            });
-
-            const visitedUp = new Set();
-            let queue = [hoveredNodeId];
-            visitedUp.add(hoveredNodeId);
-            while (queue.length) {
-                const curr = queue.shift();
-                (adjUp[curr] || []).forEach(({ eId, t }) => {
-                    connectedEdgeIds.add(eId);
-                    if (!visitedUp.has(t)) { visitedUp.add(t); queue.push(t); }
-                });
-            }
-
-            const visitedDown = new Set();
-            queue = [hoveredNodeId];
-            visitedDown.add(hoveredNodeId);
-            while (queue.length) {
-                const curr = queue.shift();
-                (adjDown[curr] || []).forEach(({ eId, t }) => {
-                    connectedEdgeIds.add(eId);
-                    if (!visitedDown.has(t)) { visitedDown.add(t); queue.push(t); }
-                });
-            }
-        }
-
-        const initialEdges = dataMeshEdges
-            .filter(edge => activeNodeIds.has(edge.provider.dataProductId) && activeNodeIds.has(edge.consumer.dataProductId))
-            .map(edge => {
-                const sourceHealth = deriveStatus(edge.provider.dataProductId, activeDimension);
-                const targetHealth = deriveStatus(edge.consumer.dataProductId, activeDimension);
-
-                const getEdgeColor = (h1, h2) => {
-                    if (!observeMode) return 'var(--connector-default, #9ca3af)';
-                    if (h1 === 'critical' || h2 === 'critical') return '#EF444488';
-                    if (h1 === 'degraded' || h2 === 'degraded') return '#F59E0B88';
-                    if (h1 === 'healthy' && h2 === 'healthy') return '#22C55E88';
-                    return '#9ca3af66';
-                };
-
-                const edgeColor = getEdgeColor(sourceHealth, targetHealth);
-                const isEdgeInChain = hoveredNodeId ? connectedEdgeIds.has(edge.id) : false;
-                const isFaint = hoveredNodeId && !isEdgeInChain;
-
-                let strokeColor;
-                let markerEndProps;
-
-                if (isEdgeInChain) {
-                    strokeColor = 'var(--connector-hovered-node, #22c55e)';
-                    markerEndProps = 'custom-arrow-hovered-node';
-                } else if (hoveredEdgeId === edge.id) {
-                    strokeColor = observeMode ? edgeColor : 'var(--connector-hovered-edge, #2563eb)';
-                    markerEndProps = observeMode ? { type: 'arrowclosed', color: edgeColor } : 'custom-arrow-hovered-edge';
-                } else if (isFaint) {
-                    strokeColor = 'var(--connector-faint, #ffffff)';
-                    markerEndProps = 'custom-arrow-faint';
-                } else {
-                    strokeColor = observeMode ? edgeColor : 'var(--connector-default, #9ca3af)';
-                    markerEndProps = observeMode ? { type: 'arrowclosed', color: edgeColor } : 'custom-arrow-default';
+                const visitedDown = new Set();
+                queue = [hoveredNodeId];
+                visitedDown.add(hoveredNodeId);
+                while (queue.length) {
+                    const curr = queue.shift();
+                    (adjDown[curr] || []).forEach(({ eId, t }) => {
+                        connectedEdgeIds.add(eId);
+                        if (!visitedDown.has(t)) { visitedDown.add(t); queue.push(t); }
+                    });
                 }
+            }
 
-                return {
-                    id: edge.id,
-                    source: edge.provider.dataProductId,
-                    target: edge.consumer.dataProductId,
-                    animated: observeMode || true,
-                    type: 'default',
-                    markerEnd: markerEndProps,
-                    interactionWidth: 40,
-                    style: {
-                        strokeWidth: (hoveredEdgeId === edge.id || isEdgeInChain) ? 3 : 2,
-                        stroke: strokeColor,
-                        zIndex: (hoveredEdgeId === edge.id || isEdgeInChain) ? 10 : 0,
-                        opacity: isFaint ? 0.15 : 1,
-                        transition: 'stroke 0.3s ease, opacity 0.3s ease'
-                    }
-                };
-            });
+            const initialEdges = dataMeshEdges
+                .filter(edge => activeNodeIds.has(edge.provider.dataProductId) && activeNodeIds.has(edge.consumer.dataProductId))
+                .map(edge => {
+                    const sourceHealth = deriveStatus(edge.provider.dataProductId, activeDimension);
+                    const targetHealth = deriveStatus(edge.consumer.dataProductId, activeDimension);
 
-        // Header Nodes Logic for Compact Mode
-        const headerNodes = [];
-        if (compactMode) {
-            const activeTiers = new Map();
-            dataMeshNodes
-                .filter(node => node.kind === 'DataProduct')
-                .forEach(node => {
-                    const tier = node.type;
-                    const tierConfig = config.tiers?.[tier] || {};
-                    const colNum = tierConfig.columnNumber !== undefined ? tierConfig.columnNumber : 1;
-                    if (!activeTiers.has(colNum)) {
-                        activeTiers.set(colNum, tier || 'Unknown Tier');
+                    const getEdgeColor = (h1, h2) => {
+                        if (!observeMode) return 'var(--connector-default, #9ca3af)';
+                        if (h1 === 'critical' || h2 === 'critical') return '#EF444488';
+                        if (h1 === 'degraded' || h2 === 'degraded') return '#F59E0B88';
+                        if (h1 === 'healthy' && h2 === 'healthy') return '#22C55E88';
+                        return '#9ca3af66';
+                    };
+
+                    const edgeColor = getEdgeColor(sourceHealth, targetHealth);
+                    const isEdgeInChain = hoveredNodeId ? connectedEdgeIds.has(edge.id) : false;
+                    const isFaint = hoveredNodeId && !isEdgeInChain;
+
+                    let strokeColor;
+                    let markerEndProps;
+
+                    if (isEdgeInChain) {
+                        strokeColor = 'var(--connector-hovered-node, #22c55e)';
+                        markerEndProps = 'custom-arrow-hovered-node';
+                    } else if (hoveredEdgeId === edge.id) {
+                        strokeColor = observeMode ? edgeColor : 'var(--connector-hovered-edge, #2563eb)';
+                        markerEndProps = observeMode ? { type: 'arrowclosed', color: edgeColor } : 'custom-arrow-hovered-edge';
+                    } else if (isFaint) {
+                        strokeColor = 'var(--connector-faint, #ffffff)';
+                        markerEndProps = 'custom-arrow-faint';
+                    } else {
+                        strokeColor = observeMode ? edgeColor : 'var(--connector-default, #9ca3af)';
+                        markerEndProps = observeMode ? { type: 'arrowclosed', color: edgeColor } : 'custom-arrow-default';
                     }
+
+                    return {
+                        id: edge.id,
+                        source: edge.provider.dataProductId,
+                        target: edge.consumer.dataProductId,
+                        animated: observeMode || true,
+                        type: 'default',
+                        markerEnd: markerEndProps,
+                        interactionWidth: 40,
+                        style: {
+                            strokeWidth: (hoveredEdgeId === edge.id || isEdgeInChain) ? 3 : 2,
+                            stroke: strokeColor,
+                            zIndex: (hoveredEdgeId === edge.id || isEdgeInChain) ? 10 : 0,
+                            opacity: isFaint ? 0.15 : 1,
+                            transition: 'stroke 0.3s ease, opacity 0.3s ease'
+                        }
+                    };
                 });
 
-            const COLUMN_SPACING = 450;
-            activeTiers.forEach((tierId, colNum) => {
-                const x = (colNum - 1) * COLUMN_SPACING;
+            // Header Nodes Logic for Compact Mode
+            const headerNodes = [];
+            if (compactMode) {
+                const activeTiers = new Map();
+                dataMeshNodes
+                    .filter(node => node.kind === 'DataProduct')
+                    .forEach(node => {
+                        const tier = node.type;
+                        const tierConfig = config.tiers?.[tier] || {};
+                        const colNum = tierConfig.columnNumber !== undefined ? tierConfig.columnNumber : 1;
+                        if (!activeTiers.has(colNum)) {
+                            activeTiers.set(colNum, tier || 'Unknown Tier');
+                        }
+                    });
 
-                // Human readable: e.g. consumerAligned -> Consumer Aligned
-                const formattedTier = tierId
-                    .replace(/([A-Z])/g, ' $1')
-                    .replace(/^./, str => str.toUpperCase())
-                    .trim();
+                const COLUMN_SPACING = 450;
+                activeTiers.forEach((tierId, colNum) => {
+                    const x = (colNum - 1) * COLUMN_SPACING;
 
-                headerNodes.push({
-                    id: `header-col-${colNum}`,
-                    type: 'headerNode',
-                    position: { x: x, y: 0 }, // Align perfectly with column X coordinate
-                    data: { label: formattedTier },
-                    width: 250,
-                    height: 60,
-                    selectable: false,
-                    draggable: false
+                    // Human readable: e.g. consumerAligned -> Consumer Aligned
+                    const formattedTier = tierId
+                        .replace(/([A-Z])/g, ' $1')
+                        .replace(/^./, str => str.toUpperCase())
+                        .trim();
+
+                    headerNodes.push({
+                        id: `header-col-${colNum}`,
+                        type: 'headerNode',
+                        position: { x: x, y: 0 }, // Align perfectly with column X coordinate
+                        data: { label: formattedTier },
+                        width: 250,
+                        height: 60,
+                        selectable: false,
+                        draggable: false
+                    });
                 });
-            });
-        }
+            }
 
             setNodes([...initialNodes, ...headerNodes]);
             setEdges(initialEdges);
@@ -1352,7 +1352,7 @@ function Flow({ isExpanded = false }) {
                             label: schemaElement.physicalName || schemaElement.name || `Schema ${index + 1}`,
                             banner: 'DATA CONTRACT',
                             bannerColor: '#e5e7eb',
-                    searchQuery: contractSearchQuery,
+                            searchQuery: contractSearchQuery,
                             icon: normalizePath(config.iconMap[tableTech] || config.iconMap['table'] || config.iconMap[tech] || config.iconMap['dataProduct']),
                             // Add a stable ID for handles to reference
                             tableName: schemaElement.name,
@@ -2357,8 +2357,8 @@ function Flow({ isExpanded = false }) {
                         <DataProductSearchWidget
                             filterText={contractSearchQuery}
                             onFilterChange={setContractSearchQuery}
-                            placeholder={selection.kind === 'DataProduct' ? 'Filter tables...' : 'Search columns...'}
-                            ariaLabel={selection.kind === 'DataProduct' ? 'Filter tables' : 'Search columns'}
+                            placeholder={selection.kind === 'DataProduct' ? 'Filter tables...' : 'Filter tables...'}
+                            ariaLabel={selection.kind === 'DataProduct' ? 'Filter tables' : 'Filter tables'}
                         />
                     )}
 
