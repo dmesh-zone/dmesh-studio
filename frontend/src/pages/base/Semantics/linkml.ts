@@ -291,6 +291,9 @@ export function ossieToLinkml(
         } else if (typeof c.ai_context === 'string' && c.ai_context.trim()) {
             annotations['dmesh:ai_instructions'] = c.ai_context.trim();
         }
+        if (c.ai_context && typeof c.ai_context === 'object' && Array.isArray(c.ai_context.examples) && c.ai_context.examples.length > 0) {
+            annotations['dmesh:ai_examples'] = [...c.ai_context.examples];
+        }
         if (c.requires && c.requires.length > 0) {
             annotations['dmesh:requires'] = [...c.requires];
         }
@@ -376,6 +379,7 @@ export function linkmlToOssie(schema: LinkmlSchema): {
 
         const instructions = cls.annotations?.['dmesh:ai_instructions'] as string | undefined;
         const synonyms = cls.aliases && cls.aliases.length > 0 ? [...cls.aliases] : undefined;
+        const examples = cls.annotations?.['dmesh:ai_examples'] as string[] | undefined;
         const reqs = cls.annotations?.['dmesh:requires'] as string[] | undefined;
 
         const concept: OssieConcept = {
@@ -387,8 +391,14 @@ export function linkmlToOssie(schema: LinkmlSchema): {
             ...(extendsList.length > 0 ? { extends: extendsList } : {}),
             ...(identifyBy.length > 0 ? { identify_by: identifyBy } : {}),
             ...(reqs && reqs.length > 0 ? { requires: reqs } : {}),
-            ...(instructions || synonyms
-                ? { ai_context: { ...(instructions ? { instructions } : {}), ...(synonyms ? { synonyms } : {}) } }
+            ...(instructions || synonyms || (examples && examples.length > 0)
+                ? {
+                    ai_context: {
+                        ...(instructions ? { instructions } : {}),
+                        ...(synonyms ? { synonyms } : {}),
+                        ...(examples && examples.length > 0 ? { examples } : {}),
+                    },
+                }
                 : {}),
             ...(relationships.length > 0 ? { relationships } : {}),
             ...(cls.annotations && Object.keys(cls.annotations).length > 0 ? { annotations: { ...cls.annotations } } : {}),

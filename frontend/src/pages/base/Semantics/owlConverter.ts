@@ -117,6 +117,16 @@ export function linkmlToTurtle(schema: LinkmlSchema): string {
                 writer.addQuad(clsNode, namedNode(`${SKOS}altLabel`), literal(alias));
             }
         }
+        const aiInstructions = cls.annotations?.['dmesh:ai_instructions'];
+        if (typeof aiInstructions === 'string' && aiInstructions.trim()) {
+            writer.addQuad(clsNode, namedNode(`${SKOS}scopeNote`), literal(aiInstructions));
+        }
+        const aiExamples = cls.annotations?.['dmesh:ai_examples'];
+        if (Array.isArray(aiExamples)) {
+            for (const ex of aiExamples) {
+                writer.addQuad(clsNode, namedNode(`${SKOS}example`), literal(String(ex)));
+            }
+        }
         if (cls.is_a) {
             writer.addQuad(clsNode, namedNode(`${RDFS}subClassOf`), namedNode(`${baseNs}${encodeURIComponent(cls.is_a)}`));
         }
@@ -193,6 +203,16 @@ export function linkmlToRdfXml(schema: LinkmlSchema): string {
                 lines.push(`    <skos:altLabel>${escapeXml(alias)}</skos:altLabel>`);
             }
         }
+        const aiInstructions = cls.annotations?.['dmesh:ai_instructions'];
+        if (typeof aiInstructions === 'string' && aiInstructions.trim()) {
+            lines.push(`    <skos:scopeNote>${escapeXml(aiInstructions)}</skos:scopeNote>`);
+        }
+        const aiExamples = cls.annotations?.['dmesh:ai_examples'];
+        if (Array.isArray(aiExamples)) {
+            for (const ex of aiExamples) {
+                lines.push(`    <skos:example>${escapeXml(String(ex))}</skos:example>`);
+            }
+        }
         if (cls.is_a) {
             lines.push(`    <rdfs:subClassOf rdf:resource="${escapeXml(`${baseNs}${encodeURIComponent(cls.is_a)}`)}" />`);
         }
@@ -250,6 +270,8 @@ export function turtleToLinkml(text: string, fallbackName = 'imported_ontology')
     const comments = new Map<string, string>();
     const labels = new Map<string, string>();
     const aliases = new Map<string, string[]>();
+    const scopeNotes = new Map<string, string>();
+    const examplesMap = new Map<string, string[]>();
     const uiMap = new Map<string, { x: number; y: number }>();
 
     for (const q of quads) {
@@ -275,6 +297,12 @@ export function turtleToLinkml(text: string, fallbackName = 'imported_ontology')
             const list = aliases.get(s) || [];
             list.push(o);
             aliases.set(s, list);
+        } else if (p === `${SKOS}scopeNote`) {
+            scopeNotes.set(s, o);
+        } else if (p === `${SKOS}example`) {
+            const list = examplesMap.get(s) || [];
+            list.push(o);
+            examplesMap.set(s, list);
         } else if (p === `${RDFS}subClassOf` && q.object.termType === 'NamedNode') {
             const list = subClassMap.get(s) || [];
             list.push(o);
@@ -309,8 +337,14 @@ export function turtleToLinkml(text: string, fallbackName = 'imported_ontology')
         if (comments.get(iri)) cls.description = comments.get(iri);
         if (aliases.get(iri)) cls.aliases = aliases.get(iri);
         cls.class_uri = iri;
+        const clsAnnotations: Record<string, unknown> = {};
         const ui = uiMap.get(iri);
-        if (ui) cls.annotations = { [DMESH_UI_ANNOTATION]: ui };
+        if (ui) clsAnnotations[DMESH_UI_ANNOTATION] = ui;
+        const note = scopeNotes.get(iri);
+        if (note) clsAnnotations['dmesh:ai_instructions'] = note;
+        const exList = examplesMap.get(iri);
+        if (exList && exList.length > 0) clsAnnotations['dmesh:ai_examples'] = exList;
+        if (Object.keys(clsAnnotations).length > 0) cls.annotations = clsAnnotations;
         schema.classes[clsName] = cls;
     }
 
