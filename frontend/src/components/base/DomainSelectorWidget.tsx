@@ -36,7 +36,7 @@ const DomainSelectorWidget: React.FC<DomainSelectorWidgetProps> = React.memo(({ 
     }, [selectedDomains]);
 
     // Use useRef to store timeout for proper cleanup
-    const timeoutRef = useRef<NodeJS.Timeout>();
+    const timeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
     // Cleanup timeout on unmount
     useEffect(() => {

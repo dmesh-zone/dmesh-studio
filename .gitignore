@@ -43,3 +43,4 @@ frontend/public/config/custom*
 frontend/public/sampleData/custom*
 backend/custom*
 scripts/custom*
+frontend/test-results/*

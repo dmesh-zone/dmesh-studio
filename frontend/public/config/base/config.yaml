@@ -24,8 +24,8 @@ navigation:
           title: "Settings"
           icon: "Settings"
           component: "Settings"
-
 defaultDataMeshOperationalDataUrl: /sampleData/base/DataMeshOperationalDataPetsMultiEnvExample.yaml
+# defaultDataMeshOperationalDataUrl: /sampleData/base/scratch.yaml
 # defaultDataMeshOperationalDataUrl: http://localhost:8000/dmesh/discover-multi-environment
 
 single-domain-default-filter: False # Default is False
@@ -141,6 +141,9 @@ tiers:
     label: DATA PRODUCT (CURATED)
     columnNumber: 3
   consumerAligned:
+    label: DATA PRODUCT (CONSUMER ALIGNED)
+    columnNumber: 4
+  applicationDatamart:
     label: DATA PRODUCT (CONSUMER ALIGNED)
     columnNumber: 4
   application:

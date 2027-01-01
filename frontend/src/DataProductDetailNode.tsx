@@ -18,13 +18,16 @@ import React, { memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
 
 const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
+    const [showAllPorts, setShowAllPorts] = React.useState(false);
     return (
         <div style={{
             border: '1px solid var(--m3-outline-variant, #e5e7eb)',
             borderRadius: '8px',
             background: data.backgroundColor || '#ffffff',
             boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
-            width: '320px',
+            minWidth: '300px',
+            width: 'max-content',
+            maxWidth: '380px',
             fontFamily: 'var(--font-family, inherit)'
         }}>
             <div style={{
@@ -111,7 +114,7 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
                             {data.label}
                         </div>
                         {data.description && (
-                            <div style={{ fontSize: '13px', color: 'var(--m3-on-surface-variant, #4b5563)', marginTop: '6px', lineHeight: '1.4', wordBreak: 'break-word' }}>
+                            <div style={{ fontSize: '13px', color: 'var(--m3-on-surface-variant, #4b5563)', marginTop: '6px', lineHeight: '1.4', whiteSpace: 'normal', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                                 {data.description}
                             </div>
                         )}
@@ -130,15 +133,23 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
                     />
                 </div>
 
-                {data.outputPorts && data.outputPorts.length > 0 && (
+                {data.outputPorts && data.outputPorts.length > 0 && (() => {
+                    const q = (data.tableFilter || '').trim().toLowerCase();
+                    const filteredPorts = q
+                        ? data.outputPorts.filter((p: any) => (p.name || '').toLowerCase().includes(q))
+                        : data.outputPorts;
+                    const visiblePorts = (showAllPorts || q) ? filteredPorts : filteredPorts.slice(0, 10);
+                    return (
                     <div style={{ marginTop: '12px', borderTop: '1px solid var(--m3-outline-variant, #f3f4f6)', paddingTop: '8px' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            {data.outputPorts.map((port, index) => (
+                            {visiblePorts.map((port, index) => (
                                 <div key={index} style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
                                     alignItems: 'center',
-                                    padding: '4px 0',
+                                    padding: '4px 6px',
+                                    borderRadius: '4px',
+                                    background: q ? 'rgba(250, 204, 21, 0.25)' : undefined,
                                     borderBottom: '1px solid var(--m3-surface-variant, #f9fafb)'
                                 }}>
                                     <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -175,29 +186,60 @@ const DataProductDetailNode = memo(({ data, isConnectable }: any) => {
                                     {port.contractId && (
                                         <div
                                             className="nodrag custom-chip custom-chip-interactive"
+                                            title="Data Contract"
+                                            aria-label="Data Contract"
                                             style={{
-                                                fontSize: '10px',
-                                                padding: '2px 8px',
-                                                fontWeight: '500',
+                                                padding: '2px',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                width: '22px',
+                                                height: '22px',
                                                 cursor: 'pointer',
-                                                whiteSpace: 'nowrap'
+                                                flexShrink: 0
                                             }}
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 const event = new CustomEvent('navigate-to-node', {
-                                                    detail: { id: port.contractId, kind: 'DataContract' }
+                                                    detail: { id: port.contractId, kind: 'DataContract', tableName: port.name }
                                                 });
                                                 window.dispatchEvent(event);
                                             }}
                                         >
-                                            Data Contract
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                                <polyline points="14 2 14 8 20 8"></polyline>
+                                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                                                <polyline points="10 9 9 9 8 9"></polyline>
+                                            </svg>
                                         </div>
                                     )}
                                 </div>
                             ))}
                         </div>
+                        {!q && filteredPorts.length > 10 && (
+                            <div
+                                className="nodrag"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowAllPorts((prev) => !prev);
+                                }}
+                                style={{
+                                    padding: '6px 0 2px',
+                                    fontSize: '11px',
+                                    fontWeight: 600,
+                                    color: 'var(--m3-primary, #2563eb)',
+                                    cursor: 'pointer',
+                                    textAlign: 'center',
+                                }}
+                            >
+                                {showAllPorts ? 'Show less' : `Show ${filteredPorts.length - 10} more...`}
+                            </div>
+                        )}
                     </div>
-                )}
+                    );
+                })()}
             </div>
         </div>
     );

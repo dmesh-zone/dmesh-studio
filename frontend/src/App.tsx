@@ -49,8 +49,8 @@ function App() {
   const searchParams = new URLSearchParams(location.search);
   
   const parts = location.pathname.split('/').filter(Boolean);
-  let currentEnv = searchParams.get('env') || localStorage.getItem('dmesh-selected-env') || 'Prod';
-  let currentView = parts[0] || 'mesh';
+  const currentEnv = searchParams.get('env') || localStorage.getItem('dmesh-selected-env') || 'Prod';
+  const currentView = parts[0] || 'mesh';
 
   const [dynamicBreadcrumbs, setDynamicBreadcrumbs] = useState([]);
 
@@ -189,7 +189,7 @@ function App() {
     return () => window.removeEventListener('show-notification', handleNotification);
   }, []);
 
-  const renderContent = () => {
+  const _renderContent = () => {
     let ActiveComponent = null;
     let activeSection = null;
     let activePage = null;

@@ -3,9 +3,11 @@ import React from 'react';
 interface DataProductSearchWidgetProps {
     filterText: string;
     onFilterChange: (text: string) => void;
+    placeholder?: string;
+    ariaLabel?: string;
 }
 
-const DataProductSearchWidget: React.FC<DataProductSearchWidgetProps> = React.memo(({ filterText, onFilterChange }) => {
+const DataProductSearchWidget: React.FC<DataProductSearchWidgetProps> = React.memo(({ filterText, onFilterChange, placeholder = 'Search ...', ariaLabel }) => {
     // Local state for immediate UI updates (no debounce)
     const [localValue, setLocalValue] = React.useState(filterText);
 
@@ -15,7 +17,7 @@ const DataProductSearchWidget: React.FC<DataProductSearchWidgetProps> = React.me
     }, [filterText]);
 
     // Use useRef to store timeout for proper cleanup
-    const timeoutRef = React.useRef<NodeJS.Timeout>();
+    const timeoutRef = React.useRef<NodeJS.Timeout | undefined>(undefined);
 
     // Cleanup timeout on unmount
     React.useEffect(() => {
@@ -61,7 +63,8 @@ const DataProductSearchWidget: React.FC<DataProductSearchWidgetProps> = React.me
             </svg>
             <input
                 type="text"
-                placeholder="Search ..."
+                placeholder={placeholder}
+                aria-label={ariaLabel || placeholder}
                 value={localValue}
                 onChange={handleInputChange}
                 style={{

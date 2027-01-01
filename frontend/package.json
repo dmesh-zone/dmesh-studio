@@ -1,7 +1,7 @@
 {
   "name": "dmesh-studio",
   "private": true,
-  "version": "0.6.1",
+  "version": "0.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "postbuild": "cp dist/index.html dist/404.html",
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -22,13 +23,14 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.18.3",
+    "react-router-dom": "^7.18.7",
     "write-excel-file": "^4.1.1",
     "yaml": "^2.8.2"
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.1",
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.66.0",
     "@rollup/plugin-yaml": "^4.1.2",
     "@types/node": "^22.20.2",
     "@types/react": "^19.3.0",

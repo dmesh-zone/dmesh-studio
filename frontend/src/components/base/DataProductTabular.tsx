@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
     Box,
@@ -287,7 +287,7 @@ export default function DataProductTabular({ title, tierFilter = null, customCon
             });
         }
         return sortableItems;
-    }, [filteredProducts, sortConfig, tableDescriptor, formatDomain, formatTechnology, iconMap, technologyNameMap]);
+    }, [filteredProducts, sortConfig, effectiveTable, formatDomain, formatTechnology, iconMap, technologyNameMap]);
 
     // Export Logic
     const [exportAnchorEl, setExportAnchorEl] = useState(null);

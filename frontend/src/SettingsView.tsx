@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { Box, Typography, RadioGroup, FormControlLabel, Radio, Paper, Switch, FormGroup } from '@mui/material';
-import { styled } from '@mui/material/styles';
 import { useThemeContext } from './ThemeContext';
 import YAML from 'yaml';
 
@@ -75,11 +74,6 @@ export default function SettingsView() {
             const mergedNav = (customConfig as any).navigation || (baseConfig as any).navigation;
             setNavConfig(mergedNav);
         });
-
-        try {
-            const stored = localStorage.getItem('dmesh-page-visibility');
-            if (stored) setPageVisibility(JSON.parse(stored));
-        } catch {}
     }, []);
 
     const togglePage = (pageId: string, defaultVisibility: boolean) => {
