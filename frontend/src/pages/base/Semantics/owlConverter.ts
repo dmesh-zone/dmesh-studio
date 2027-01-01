@@ -79,95 +79,168 @@ function escapeXml(str: string): string {
         .replace(/'/g, '&apos;');
 }
 
+function ttlStr(value: string): string {
+    return JSON.stringify(value);
+}
+
+function toPascalCase(name: string): string {
+    return name
+        .trim()
+        .split(/[\s_-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join('');
+}
+
+function toCamelCase(name: string): string {
+    const pascal = toPascalCase(name);
+    return pascal ? pascal.charAt(0).toLowerCase() + pascal.slice(1) : pascal;
+}
+
+function ttlQname(name: string, kind: 'class' | 'prop' = 'class'): string {
+    const formatted = kind === 'class' ? toPascalCase(name) : toCamelCase(name);
+    return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(formatted) ? `:${formatted}` : `:${encodeURIComponent(formatted)}`;
+}
+
 /**
- * Serialize a LinkML schema to OWL/RDF Turtle (.ttl) using n3.
+ * Serialize a LinkML schema to OWL/RDF Turtle (.ttl) organized with section comments:
+ * Prefixes -> Ontology -> Classes -> Object Properties (Relationships) -> Datatype Properties (Attributes).
  */
 export function linkmlToTurtle(schema: LinkmlSchema): string {
-    const baseNs = schema.id.endsWith('/') || schema.id.endsWith('#') ? schema.id : `${schema.id}#`;
-    const writer = new Writer({
-        prefixes: {
-            '': baseNs,
-            rdf: RDF,
-            rdfs: RDFS,
-            owl: OWL,
-            xsd: XSD,
-            skos: SKOS,
-            dmesh: DMESH,
-        },
-    });
+    const baseNs = schema.id.endsWith("/") || schema.id.endsWith("#") ? schema.id : `${schema.id}#`;
+    const classNames = new Set(Object.keys(schema.classes || {}));
+    const divider = "# =============================================================================";
 
-    const ontNode = namedNode(schema.id);
-    writer.addQuad(ontNode, namedNode(`${RDF}type`), namedNode(`${OWL}Ontology`));
-    writer.addQuad(ontNode, namedNode(`${RDFS}label`), literal(schema.name));
+    const lines: string[] = [
+        `@prefix owl: <${OWL}> .`,
+        `@prefix rdf: <${RDF}> .`,
+        `@prefix rdfs: <${RDFS}> .`,
+        `@prefix xsd: <${XSD}> .`,
+        `@prefix skos: <${SKOS}> .`,
+        `@prefix dmesh: <${DMESH}> .`,
+        `@prefix : <${baseNs}> .`,
+        "",
+        `<${schema.id}> a owl:Ontology ;`,
+    ];
     if (schema.description) {
-        writer.addQuad(ontNode, namedNode(`${RDFS}comment`), literal(schema.description));
+        lines.push(`    rdfs:label ${ttlStr(schema.name)} ;`);
+        lines.push(`    rdfs:comment ${ttlStr(schema.description)} .`);
+    } else {
+        lines.push(`    rdfs:label ${ttlStr(schema.name)} .`);
     }
 
-    const classNames = new Set(Object.keys(schema.classes || {}));
+    // Classes section
+    lines.push("", divider, "# Classes", divider, "");
+    const objectProps: Array<{ className: string; attrName: string; attr: LinkmlSlot; range: string }> = [];
+    const dataPropsByClass = new Map<string, Array<{ attrName: string; attr: LinkmlSlot; range: string }>>();
 
     for (const [className, cls] of Object.entries(schema.classes || {})) {
-        const clsNode = namedNode(cls.class_uri || `${baseNs}${encodeURIComponent(className)}`);
-        writer.addQuad(clsNode, namedNode(`${RDF}type`), namedNode(`${OWL}Class`));
-        writer.addQuad(clsNode, namedNode(`${RDFS}label`), literal(className));
-        if (cls.description) {
-            writer.addQuad(clsNode, namedNode(`${RDFS}comment`), literal(cls.description));
-        }
+        const clsRef = cls.class_uri ? `<${cls.class_uri}>` : ttlQname(className);
+        const stmts: string[] = ["a owl:Class", `rdfs:label ${ttlStr(className)}`];
+        if (cls.description) stmts.push(`rdfs:comment ${ttlStr(cls.description)}`);
         if (cls.aliases) {
-            for (const alias of cls.aliases) {
-                writer.addQuad(clsNode, namedNode(`${SKOS}altLabel`), literal(alias));
-            }
+            for (const alias of cls.aliases) stmts.push(`skos:altLabel ${ttlStr(alias)}`);
         }
-        const aiInstructions = cls.annotations?.['dmesh:ai_instructions'];
-        if (typeof aiInstructions === 'string' && aiInstructions.trim()) {
-            writer.addQuad(clsNode, namedNode(`${SKOS}scopeNote`), literal(aiInstructions));
+        const aiInstructions = cls.annotations?.["dmesh:ai_instructions"];
+        if (typeof aiInstructions === "string" && aiInstructions.trim()) {
+            stmts.push(`skos:scopeNote ${ttlStr(aiInstructions)}`);
         }
-        const aiExamples = cls.annotations?.['dmesh:ai_examples'];
+        const aiExamples = cls.annotations?.["dmesh:ai_examples"];
         if (Array.isArray(aiExamples)) {
-            for (const ex of aiExamples) {
-                writer.addQuad(clsNode, namedNode(`${SKOS}example`), literal(String(ex)));
-            }
+            for (const ex of aiExamples) stmts.push(`skos:example ${ttlStr(String(ex))}`);
         }
-        if (cls.is_a) {
-            writer.addQuad(clsNode, namedNode(`${RDFS}subClassOf`), namedNode(`${baseNs}${encodeURIComponent(cls.is_a)}`));
-        }
+        if (cls.is_a) stmts.push(`rdfs:subClassOf ${ttlQname(cls.is_a)}`);
         if (cls.mixins) {
-            for (const mixin of cls.mixins) {
-                writer.addQuad(clsNode, namedNode(`${RDFS}subClassOf`), namedNode(`${baseNs}${encodeURIComponent(mixin)}`));
-            }
+            for (const mixin of cls.mixins) stmts.push(`rdfs:subClassOf ${ttlQname(mixin)}`);
         }
         const ui = cls.annotations?.[DMESH_UI_ANNOTATION];
-        if (ui) {
-            writer.addQuad(clsNode, namedNode(`${DMESH}ui`), literal(JSON.stringify(ui)));
-        }
+        if (ui) stmts.push(`dmesh:ui ${ttlStr(JSON.stringify(ui))}`);
 
         for (const [attrName, attr] of Object.entries(cls.attributes || {})) {
-            const range = attr.range || schema.default_range || 'string';
+            const range = attr.range || schema.default_range || "string";
             const isObjectProp = classNames.has(range);
-            const propNode = namedNode(`${baseNs}${encodeURIComponent(attrName)}`);
-            writer.addQuad(
-                propNode,
-                namedNode(`${RDF}type`),
-                namedNode(isObjectProp ? `${OWL}ObjectProperty` : `${OWL}DatatypeProperty`)
-            );
-            writer.addQuad(propNode, namedNode(`${RDFS}label`), literal(attrName));
-            writer.addQuad(propNode, namedNode(`${RDFS}domain`), clsNode);
-            writer.addQuad(
-                propNode,
-                namedNode(`${RDFS}range`),
-                namedNode(isObjectProp ? `${baseNs}${encodeURIComponent(range)}` : (LINKML_TO_XSD[range] || `${XSD}string`))
-            );
-            if (attr.description) {
-                writer.addQuad(propNode, namedNode(`${RDFS}comment`), literal(attr.description));
+            if (attr.required === true || attr.multivalued === false) {
+                const cardPred = attr.required && attr.multivalued === false
+                    ? "owl:qualifiedCardinality"
+                    : attr.required
+                        ? "owl:minQualifiedCardinality"
+                        : "owl:maxQualifiedCardinality";
+                const onPred = isObjectProp ? "owl:onClass" : "owl:onDataRange";
+                const rangeRef = isObjectProp ? ttlQname(range) : `xsd:${localName(LINKML_TO_XSD[range] || `${XSD}string`)}`;
+                stmts.push(`rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ${ttlQname(attrName, 'prop')} ; ${onPred} ${rangeRef} ; ${cardPred} "1"^^xsd:nonNegativeInteger ]`);
+            }
+            if (isObjectProp) {
+                objectProps.push({ className, attrName, attr, range });
+            } else {
+                const list = dataPropsByClass.get(className) || [];
+                list.push({ attrName, attr, range });
+                dataPropsByClass.set(className, list);
+            }
+        }
+
+        lines.push(`${clsRef} ${stmts[0]} ;`);
+        for (let i = 1; i < stmts.length; i++) {
+            const term = i === stmts.length - 1 ? " ." : " ;";
+            lines.push(`    ${stmts[i]}${term}`);
+        }
+        lines.push("");
+    }
+
+    // Object Properties section
+    if (objectProps.length > 0) {
+        lines.push(divider, "# Object Properties (Relationships)", divider, "");
+        for (const { className, attrName, attr, range } of objectProps) {
+            const multAnnotation = attr.annotations?.["dmesh:multiplicity"] as string | undefined;
+            const types = ["owl:ObjectProperty"];
+            if (attr.multivalued === false || multAnnotation === "OneToOne" || multAnnotation === "ManyToOne") {
+                types.push("owl:FunctionalProperty");
+            }
+            if (multAnnotation === "OneToOne") {
+                types.push("owl:InverseFunctionalProperty");
+            }
+            const stmts: string[] = [`a ${types.join(", ")}`, `rdfs:label ${ttlStr(attrName)}`];
+            if (attr.description) stmts.push(`rdfs:comment ${ttlStr(attr.description)}`);
+            stmts.push(`rdfs:domain ${ttlQname(className)}`);
+            stmts.push(`rdfs:range ${ttlQname(range)}`);
+            lines.push(`${ttlQname(attrName, 'prop')} ${stmts[0]} ;`);
+            for (let i = 1; i < stmts.length; i++) {
+                const term = i === stmts.length - 1 ? " ." : " ;";
+                lines.push(`    ${stmts[i]}${term}`);
+            }
+            lines.push("");
+        }
+    }
+
+    // Datatype Properties section
+    if (dataPropsByClass.size > 0) {
+        lines.push(divider, "# Datatype Properties (Attributes)", divider, "");
+        for (const [className, attrs] of dataPropsByClass.entries()) {
+            lines.push(`# ${className} attributes`);
+            for (const { attrName, attr, range } of attrs) {
+                const multAnnotation = attr.annotations?.["dmesh:multiplicity"] as string | undefined;
+                const types = ["owl:DatatypeProperty"];
+                if (attr.multivalued === false || multAnnotation === "OneToOne" || multAnnotation === "ManyToOne") {
+                    types.push("owl:FunctionalProperty");
+                }
+                if (multAnnotation === "OneToOne") {
+                    types.push("owl:InverseFunctionalProperty");
+                }
+                const xsdShort = `xsd:${localName(LINKML_TO_XSD[range] || `${XSD}string`)}`;
+                const stmts: string[] = [`a ${types.join(", ")}`, `rdfs:label ${ttlStr(attrName)}`];
+                if (attr.description) stmts.push(`rdfs:comment ${ttlStr(attr.description)}`);
+                stmts.push(`rdfs:domain ${ttlQname(className)}`);
+                stmts.push(`rdfs:range ${xsdShort}`);
+                lines.push(`${ttlQname(attrName, 'prop')} ${stmts[0]} ;`);
+                for (let i = 1; i < stmts.length; i++) {
+                    const term = i === stmts.length - 1 ? " ." : " ;";
+                    lines.push(`    ${stmts[i]}${term}`);
+                }
+                lines.push("");
             }
         }
     }
 
-    let output = '';
-    writer.end((err, result) => {
-        if (err) throw err;
-        output = result;
-    });
-    return output;
+    return lines.join("\n").trimEnd() + "\n";
 }
 
 /**
@@ -194,7 +267,7 @@ export function linkmlToRdfXml(schema: LinkmlSchema): string {
     lines.push('  </owl:Ontology>');
 
     for (const [className, cls] of Object.entries(schema.classes || {})) {
-        const clsIri = cls.class_uri || `${baseNs}${encodeURIComponent(className)}`;
+        const clsIri = cls.class_uri || `${baseNs}${encodeURIComponent(toPascalCase(className))}`;
         lines.push(`  <owl:Class rdf:about="${escapeXml(clsIri)}">`);
         lines.push(`    <rdfs:label>${escapeXml(className)}</rdfs:label>`);
         if (cls.description) lines.push(`    <rdfs:comment>${escapeXml(cls.description)}</rdfs:comment>`);
@@ -231,9 +304,9 @@ export function linkmlToRdfXml(schema: LinkmlSchema): string {
             const range = attr.range || schema.default_range || 'string';
             const isObjectProp = classNames.has(range);
             const propTag = isObjectProp ? 'owl:ObjectProperty' : 'owl:DatatypeProperty';
-            const propIri = `${baseNs}${encodeURIComponent(attrName)}`;
+            const propIri = `${baseNs}${encodeURIComponent(toCamelCase(attrName))}`;
             const rangeIri = isObjectProp
-                ? `${baseNs}${encodeURIComponent(range)}`
+                ? `${baseNs}${encodeURIComponent(toPascalCase(range))}`
                 : (LINKML_TO_XSD[range] || `${XSD}string`);
             lines.push(`  <${propTag} rdf:about="${escapeXml(propIri)}">`);
             lines.push(`    <rdfs:label>${escapeXml(attrName)}</rdfs:label>`);

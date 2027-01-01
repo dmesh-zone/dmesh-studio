@@ -1822,7 +1822,8 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
 };
 
 function renderHighlightedTurtle(text: string, isDark: boolean): React.ReactNode {
-    const tokenRegex = /(@(?:prefix|base)\b)|(<[^>]+>)|("[^"\\]*(?:\\.[^"\\]*)*"(?:\^\^\S+|@[a-zA-Z-]+)?)|(\b[a-zA-Z_][\w-]*:[\w.-]*\b)|(\s+a\s+)|([;,.[\]()])/g;
+    const tokenRegex = /(#[^\n]*)|(@(?:prefix|base)\b)|(<[^>]+>)|("[^"\\]*(?:\\.[^"\\]*)*"(?:\^\^\S+|@[a-zA-Z-]+)?)|(:[\w.-]*|\b[a-zA-Z_][\w-]*:[\w.-]*)|(\s+a\s+)|([;,.[\]()])/g;
+    const commentColor = isDark ? '#64748b' : '#94a3b8';
     const kwColor = isDark ? '#c084fc' : '#7c3aed';
     const iriColor = isDark ? '#38bdf8' : '#0284c7';
     const strColor = isDark ? '#86efac' : '#15803d';
@@ -1838,10 +1839,10 @@ function renderHighlightedTurtle(text: string, isDark: boolean): React.ReactNode
         if (match.index > lastIndex) {
             nodes.push(text.slice(lastIndex, match.index));
         }
-        const [full, kw, iri, str, qname, aKw, punct] = match;
-        const color = kw || aKw ? kwColor : iri ? iriColor : str ? strColor : qname ? qnameColor : punct ? punctColor : undefined;
+        const [full, comment, kw, iri, str, qname, aKw, punct] = match;
+        const color = comment ? commentColor : kw || aKw ? kwColor : iri ? iriColor : str ? strColor : qname ? qnameColor : punct ? punctColor : undefined;
         nodes.push(
-            <span key={key++} style={color ? { color, fontWeight: kw ? 600 : undefined } : undefined}>
+            <span key={key++} style={color ? { color, fontWeight: kw ? 600 : undefined, fontStyle: comment ? 'italic' : undefined } : undefined}>
                 {full}
             </span>
         );
