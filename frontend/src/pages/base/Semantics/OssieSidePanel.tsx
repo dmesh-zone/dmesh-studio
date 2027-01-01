@@ -60,6 +60,8 @@ import {
     DataObject as DataObjectIcon,
 } from '@mui/icons-material';
 import YAML from 'yaml';
+import { ossieToLinkml } from './linkml';
+import { linkmlToTurtle, linkmlToRdfXml } from './owlConverter';
 import {
     OssieOntology,
     OssieConcept,
@@ -1819,6 +1821,91 @@ const ConceptEditorView: React.FC<ConceptEditorViewProps> = ({
     );
 };
 
+function renderHighlightedTurtle(text: string, isDark: boolean): React.ReactNode {
+    const tokenRegex = /(@(?:prefix|base)\b)|(<[^>]+>)|("[^"\\]*(?:\\.[^"\\]*)*"(?:\^\^\S+|@[a-zA-Z-]+)?)|(\b[a-zA-Z_][\w-]*:[\w.-]*\b)|(\s+a\s+)|([;,.[\]()])/g;
+    const kwColor = isDark ? '#c084fc' : '#7c3aed';
+    const iriColor = isDark ? '#38bdf8' : '#0284c7';
+    const strColor = isDark ? '#86efac' : '#15803d';
+    const qnameColor = isDark ? '#fbbf24' : '#b45309';
+    const punctColor = isDark ? '#94a3b8' : '#64748b';
+
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let key = 0;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+            nodes.push(text.slice(lastIndex, match.index));
+        }
+        const [full, kw, iri, str, qname, aKw, punct] = match;
+        const color = kw || aKw ? kwColor : iri ? iriColor : str ? strColor : qname ? qnameColor : punct ? punctColor : undefined;
+        nodes.push(
+            <span key={key++} style={color ? { color, fontWeight: kw ? 600 : undefined } : undefined}>
+                {full}
+            </span>
+        );
+        lastIndex = tokenRegex.lastIndex;
+    }
+    if (lastIndex < text.length) {
+        nodes.push(text.slice(lastIndex));
+    }
+    return nodes;
+}
+
+function renderHighlightedXml(text: string, isDark: boolean): React.ReactNode {
+    const tagRegex = /(<\?[\s\S]*?\?>|<\/?[\w:-]+(?:\s+[\s\S]*?)?\/?>)/g;
+    const attrRegex = /(\s+)([\w:-]+)(=)("[^"]*")/g;
+    const tagColor = isDark ? '#38bdf8' : '#0369a1';
+    const attrColor = isDark ? '#fbbf24' : '#b45309';
+    const valColor = isDark ? '#86efac' : '#15803d';
+    const declColor = isDark ? '#c084fc' : '#7c3aed';
+
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let key = 0;
+
+    while ((match = tagRegex.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+            nodes.push(text.slice(lastIndex, match.index));
+        }
+        const tag = match[0];
+        if (tag.startsWith('<?')) {
+            nodes.push(<span key={key++} style={{ color: declColor }}>{tag}</span>);
+        } else {
+            const parts: React.ReactNode[] = [];
+            let aLast = 0;
+            let aMatch: RegExpExecArray | null;
+            attrRegex.lastIndex = 0;
+            while ((aMatch = attrRegex.exec(tag)) !== null) {
+                if (aMatch.index > aLast) {
+                    parts.push(<span key={`t${key++}`} style={{ color: tagColor }}>{tag.slice(aLast, aMatch.index)}</span>);
+                }
+                const [, ws, attrName, eq, val] = aMatch;
+                parts.push(
+                    <React.Fragment key={`a${key++}`}>
+                        {ws}
+                        <span style={{ color: attrColor }}>{attrName}</span>
+                        <span style={{ color: tagColor }}>{eq}</span>
+                        <span style={{ color: valColor }}>{val}</span>
+                    </React.Fragment>
+                );
+                aLast = attrRegex.lastIndex;
+            }
+            if (aLast < tag.length) {
+                parts.push(<span key={`e${key++}`} style={{ color: tagColor }}>{tag.slice(aLast)}</span>);
+            }
+            nodes.push(<React.Fragment key={`g${key++}`}>{parts}</React.Fragment>);
+        }
+        lastIndex = tagRegex.lastIndex;
+    }
+    if (lastIndex < text.length) {
+        nodes.push(text.slice(lastIndex));
+    }
+    return nodes;
+}
+
 export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     open,
     model,
@@ -1843,6 +1930,27 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     const isDark = mode === 'dark';
 
     const [localViewMode, setLocalViewMode] = useState<'visual' | 'yaml'>(initialViewMode);
+    const [exportFormat, setExportFormat] = useState<'linkml' | 'ossie' | 'turtle' | 'rdfxml'>('linkml');
+    const [panelWidth, setPanelWidth] = useState(620);
+    const [isResizing, setIsResizing] = useState(false);
+
+    useEffect(() => {
+        if (!isResizing) return;
+        const handleMouseMove = (e: MouseEvent) => {
+            const nextWidth = window.innerWidth - e.clientX;
+            const maxWidth = Math.min(1400, window.innerWidth - 80);
+            if (nextWidth >= 360 && nextWidth <= maxWidth) {
+                setPanelWidth(nextWidth);
+            }
+        };
+        const handleMouseUp = () => setIsResizing(false);
+        window.addEventListener('mousemove', handleMouseMove);
+        window.addEventListener('mouseup', handleMouseUp);
+        return () => {
+            window.removeEventListener('mousemove', handleMouseMove);
+            window.removeEventListener('mouseup', handleMouseUp);
+        };
+    }, [isResizing]);
     const viewMode = propViewMode ?? localViewMode;
 
     const setViewMode = (mode: 'visual' | 'yaml') => {
@@ -1875,6 +1983,15 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     }, [model.ontology, selectedRelationship]);
 
 
+    const linkmlSchema = useMemo(() => {
+        try {
+            return ossieToLinkml(model);
+        } catch (e) {
+            console.error('Failed to convert model to LinkML', e);
+            return null;
+        }
+    }, [model]);
+
     const yamlString = useMemo(() => {
         try {
             if (activeRelationship) {
@@ -1883,12 +2000,22 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
             if (selectedConcept) {
                 return YAML.stringify(selectedConcept);
             }
-            return YAML.stringify(model);
+            if (exportFormat === 'ossie') {
+                return YAML.stringify(model);
+            }
+            if (!linkmlSchema) return '';
+            if (exportFormat === 'turtle') {
+                return linkmlToTurtle(linkmlSchema);
+            }
+            if (exportFormat === 'rdfxml') {
+                return linkmlToRdfXml(linkmlSchema);
+            }
+            return YAML.stringify(linkmlSchema);
         } catch (e) {
-            console.error('Failed to stringify YAML', e);
+            console.error('Failed to serialize ontology', e);
             return '';
         }
-    }, [model, selectedConcept, activeRelationship]);
+    }, [model, linkmlSchema, selectedConcept, activeRelationship, exportFormat]);
 
     const handleCopy = () => {
         if (!navigator.clipboard) return;
@@ -1898,11 +2025,23 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
     };
 
     const handleDownload = () => {
-        const blob = new Blob([yamlString], { type: 'text/yaml;charset=utf-8;' });
+        const mimeType =
+            exportFormat === 'turtle'
+                ? 'text/turtle;charset=utf-8;'
+                : exportFormat === 'rdfxml'
+                    ? 'application/rdf+xml;charset=utf-8;'
+                    : 'text/yaml;charset=utf-8;';
+        const ext =
+            exportFormat === 'turtle'
+                ? 'ttl'
+                : exportFormat === 'rdfxml'
+                    ? 'owl'
+                    : 'yaml';
+        const blob = new Blob([yamlString], { type: mimeType });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        let filename = `${model.name || 'ossie-ontology'}.yaml`;
+        let filename = `${model.name || 'ontology'}.${ext}`;
         if (activeRelationship) {
             filename = `${activeRelationship.sourceConcept}_${activeRelationship.relationship.name}.yaml`;
         } else if (selectedConcept) {
@@ -1929,7 +2068,8 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
             slotProps={{
                 paper: {
                     sx: {
-                        width: { xs: '100%', sm: 540, md: 620 },
+                        width: { xs: '100%', sm: panelWidth },
+                        maxWidth: 'calc(100vw - 48px)',
                         bgcolor: isDark ? '#121212' : '#ffffff',
                         color: isDark ? '#ffffff' : '#000000',
                         borderLeft: '1px solid',
@@ -1941,6 +2081,25 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                 },
             }}
         >
+            {/* Left-edge resize handle */}
+            <Box
+                onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIsResizing(true);
+                }}
+                sx={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 6,
+                    cursor: 'col-resize',
+                    zIndex: 10,
+                    '&:hover': {
+                        bgcolor: isDark ? 'rgba(59, 130, 246, 0.35)' : 'rgba(59, 130, 246, 0.25)',
+                    },
+                }}
+            />
             {/* Header */}
             <Box
                 sx={{
@@ -2020,18 +2179,18 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                         <Box sx={{ minWidth: 0 }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                                 <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                                    Ossie Ontology Spec YAML
+                                    LinkML Ontology Spec
                                 </Typography>
-                                <Tooltip title="View Apache Ossie Ontology specification">
+                                <Tooltip title="View LinkML specification">
                                     <Chip
                                         component="a"
-                                        href="https://github.com/apache/ossie/blob/main/ontology/ontology.md"
+                                        href="https://linkml.io/linkml/"
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         clickable
                                         size="small"
                                         icon={<OpenInNewIcon sx={{ fontSize: '13px !important' }} />}
-                                        label="v0.3.0.dev0"
+                                        label="LinkML"
                                         sx={{
                                             height: 22,
                                             fontSize: '0.7rem',
@@ -2257,6 +2416,55 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                 </Box>
             ) : (
                 <>
+                    {/* Format Switcher for Full Model View */}
+                    {!activeRelationship && !selectedConcept && (
+                        <Box
+                            sx={{
+                                px: 2,
+                                py: 1,
+                                borderBottom: '1px solid',
+                                borderColor: isDark ? '#262626' : '#e2e8f0',
+                                bgcolor: isDark ? '#181818' : '#f8fafc',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 1,
+                            }}
+                        >
+                            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                                Format
+                            </Typography>
+                            <ToggleButtonGroup
+                                value={exportFormat}
+                                exclusive
+                                onChange={(_, val) => {
+                                    if (val) setExportFormat(val);
+                                }}
+                                size="small"
+                                sx={{
+                                    height: 26,
+                                    '& .MuiToggleButton-root': {
+                                        px: 1.2,
+                                        py: 0.2,
+                                        fontSize: '0.72rem',
+                                        fontWeight: 600,
+                                        textTransform: 'none',
+                                        '&.Mui-selected': {
+                                            bgcolor: '#3b82f6',
+                                            color: '#ffffff',
+                                            '&:hover': { bgcolor: '#2563eb' },
+                                        },
+                                    },
+                                }}
+                            >
+                                <ToggleButton value="linkml">LinkML</ToggleButton>
+                                <ToggleButton value="ossie">Ossie</ToggleButton>
+                                <ToggleButton value="turtle">OWL (TTL)</ToggleButton>
+                                <ToggleButton value="rdfxml">RDF/XML</ToggleButton>
+                            </ToggleButtonGroup>
+                        </Box>
+                    )}
+
                     {/* Search filter for YAML */}
                     <Box
                         sx={{
@@ -2301,7 +2509,7 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                         </Box>
                     </Box>
 
-                    {/* Interactive YAML View */}
+                    {/* Interactive YAML / Serialized View */}
                     <Box
                         sx={{
                             flexGrow: 1,
@@ -2310,10 +2518,46 @@ export const OssieSidePanel: React.FC<OssieSidePanelProps> = ({
                             bgcolor: isDark ? '#141414' : '#ffffff',
                         }}
                     >
-                        <InteractiveYaml
-                            data={selectedConcept || model}
-                            filterText={filterText}
-                        />
+                        {!activeRelationship && !selectedConcept && (exportFormat === 'turtle' || exportFormat === 'rdfxml') ? (
+                            <Box
+                                component="pre"
+                                sx={{
+                                    m: 0,
+                                    p: 2,
+                                    fontFamily: "'JetBrains Mono', monospace",
+                                    fontSize: '0.78rem',
+                                    lineHeight: 1.55,
+                                    color: isDark ? '#e2e8f0' : '#0f172a',
+                                    whiteSpace: 'pre',
+                                    overflowX: 'auto',
+                                }}
+                            >
+                                {(() => {
+                                    const displayText = filterText
+                                        ? yamlString
+                                            .split('\n')
+                                            .filter((line) => line.toLowerCase().includes(filterText.toLowerCase()))
+                                            .join('\n')
+                                        : yamlString;
+                                    return exportFormat === 'turtle'
+                                        ? renderHighlightedTurtle(displayText, isDark)
+                                        : renderHighlightedXml(displayText, isDark);
+                                })()}
+                            </Box>
+                        ) : (
+                            <InteractiveYaml
+                                data={
+                                    activeRelationship
+                                        ? activeRelationship.relationship
+                                        : selectedConcept
+                                            ? selectedConcept
+                                            : exportFormat === 'ossie'
+                                                ? model
+                                                : (linkmlSchema || model)
+                                }
+                                filterText={filterText}
+                            />
+                        )}
                     </Box>
                 </>
             )}

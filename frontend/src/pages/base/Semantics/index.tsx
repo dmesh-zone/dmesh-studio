@@ -83,6 +83,16 @@ import OntologyEdge from './OntologyEdge';
 import { ModelSaveDialog } from './ModelSaveDialog';
 import YAML from 'yaml';
 import {
+    isLinkmlSchema,
+    isOssieOntology,
+    linkmlToOssie,
+    sanitizeLinkmlSchema,
+} from './linkml';
+import {
+    turtleToLinkml,
+    rdfXmlToLinkml,
+} from './owlConverter';
+import {
     attachPositionsToModel,
     extractPositionsFromModel,
     getSavedModelNames,
@@ -169,15 +179,45 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
         if (!file) return;
         try {
             const text = await file.text();
-            const parsed = YAML.parse(text);
-            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.ontology)) {
-                alert('Invalid Ossie ontology file: missing "ontology" array.');
-                return;
+            const lowerName = file.name.toLowerCase();
+            const baseName = file.name.replace(/\.(ya?ml|json|ttl|owl|rdf|xml)$/i, '') || 'imported_ontology';
+
+            let sanitized: OssieOntology;
+            let loadedPositions: Record<string, { x: number; y: number }> = {};
+
+            if (lowerName.endsWith('.ttl')) {
+                const linkml = turtleToLinkml(text, baseName);
+                const projected = linkmlToOssie(linkml);
+                sanitized = sanitizeOssieOntology(projected.model);
+                loadedPositions = projected.positions;
+            } else if (
+                lowerName.endsWith('.owl') ||
+                lowerName.endsWith('.rdf') ||
+                lowerName.endsWith('.xml') ||
+                text.trimStart().startsWith('<')
+            ) {
+                const linkml = rdfXmlToLinkml(text, baseName);
+                const projected = linkmlToOssie(linkml);
+                sanitized = sanitizeOssieOntology(projected.model);
+                loadedPositions = projected.positions;
+            } else {
+                const parsed = YAML.parse(text);
+                if (isLinkmlSchema(parsed)) {
+                    const linkml = sanitizeLinkmlSchema(parsed);
+                    const projected = linkmlToOssie(linkml);
+                    sanitized = sanitizeOssieOntology(projected.model);
+                    loadedPositions = projected.positions;
+                } else if (isOssieOntology(parsed)) {
+                    sanitized = sanitizeOssieOntology(parsed);
+                    loadedPositions = extractPositionsFromModel(sanitized);
+                } else {
+                    alert('Invalid ontology file. Supported formats: LinkML (.yaml/.json), Apache Ossie (.yaml/.json), OWL Turtle (.ttl), and RDF/XML (.owl/.rdf).');
+                    return;
+                }
             }
-            const sanitized = sanitizeOssieOntology(parsed as OssieOntology);
-            const loadedName = sanitized.name || file.name.replace(/\.(ya?ml|json)$/i, '') || 'imported_ontology';
+
+            const loadedName = sanitized.name || baseName;
             sanitized.name = loadedName;
-            const loadedPositions = extractPositionsFromModel(sanitized);
             saveSemanticModel(loadedName, sanitized, loadedPositions);
             setSavedModelNames(getSavedModelNames());
             setOntologyModel(sanitized);
@@ -1282,7 +1322,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                                     rel="noopener noreferrer"
                                     clickable
                                     size="small"
-                                    label="Ossie v0.3.0.dev0"
+                                    label="LinkML"
                                     icon={<OpenInNewIcon sx={{ fontSize: '12px !important' }} />}
                                     sx={{
                                         height: 22,
@@ -1437,7 +1477,7 @@ const SemanticsCanvas = memo(({ isExpanded: _isExpanded }: SemanticsProps) => {
                             <input
                                 ref={fileInputRef}
                                 type="file"
-                                accept=".yaml,.yml,.json"
+                                accept=".yaml,.yml,.json,.ttl,.owl,.rdf,.xml"
                                 onChange={handleLoadFromFile}
                                 style={{ display: 'none' }}
                             />

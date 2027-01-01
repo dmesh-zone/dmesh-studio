@@ -21,9 +21,24 @@ import {
     createEmptyOssieOntology,
     sanitizeOssieOntology,
 } from './types';
+import {
+    LinkmlSchema,
+    SAMPLE_LINKML_SCHEMA,
+    DMESH_UI_ANNOTATION,
+    isLinkmlSchema,
+    isOssieOntology,
+    ossieToLinkml,
+    linkmlToOssie,
+    createEmptyLinkmlSchema,
+    sanitizeLinkmlSchema,
+    attachPositionsToLinkml,
+} from './linkml';
+
+export { DMESH_UI_ANNOTATION };
 
 export const ACTIVE_MODEL_KEY = 'dmesh-semantics-active-model-name';
 export const MODELS_INDEX_KEY = 'dmesh-semantics-models-list';
+export const LINKML_STORAGE_PREFIX = 'dmesh-semantics-linkml-model:';
 export const MODEL_STORAGE_PREFIX = 'dmesh-semantics-model:';
 export const POSITIONS_STORAGE_PREFIX = 'dmesh-semantics-positions:';
 const LEGACY_STORAGE_KEY = 'dmesh-semantics-ossie-ontology';
@@ -32,6 +47,7 @@ const LEGACY_POSITIONS_KEY = 'dmesh-semantics-concept-positions';
 export interface StoredModelData {
     model: OssieOntology;
     positions: Record<string, { x: number; y: number }>;
+    linkml: LinkmlSchema;
 }
 
 /**
@@ -47,18 +63,19 @@ export function getSavedModelNames(): string[] {
             }
         }
 
-        // Migrate legacy single model if present
+        // Migrate legacy single Ossie model if present
         const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
         if (legacyRaw) {
             const legacyModel = JSON.parse(legacyRaw);
             const modelName = legacyModel?.name || 'EcommerceOntology';
+            const legacyPosRaw = localStorage.getItem(LEGACY_POSITIONS_KEY);
+            const legacyPos = legacyPosRaw ? JSON.parse(legacyPosRaw) : undefined;
+            const linkml = isLinkmlSchema(legacyModel)
+                ? sanitizeLinkmlSchema(legacyModel)
+                : ossieToLinkml(sanitizeOssieOntology(legacyModel), legacyPos);
             const initialList = [modelName];
             localStorage.setItem(MODELS_INDEX_KEY, JSON.stringify(initialList));
-            localStorage.setItem(MODEL_STORAGE_PREFIX + modelName, JSON.stringify(legacyModel));
-            const legacyPos = localStorage.getItem(LEGACY_POSITIONS_KEY);
-            if (legacyPos) {
-                localStorage.setItem(POSITIONS_STORAGE_PREFIX + modelName, legacyPos);
-            }
+            localStorage.setItem(LINKML_STORAGE_PREFIX + modelName, JSON.stringify(linkml));
             return initialList;
         }
     } catch (e) {
@@ -68,8 +85,7 @@ export function getSavedModelNames(): string[] {
     const defaultList = ['EcommerceOntology'];
     try {
         localStorage.setItem(MODELS_INDEX_KEY, JSON.stringify(defaultList));
-        localStorage.setItem(MODEL_STORAGE_PREFIX + 'EcommerceOntology', JSON.stringify(SAMPLE_OSSIE_ONTOLOGY));
-        localStorage.setItem(POSITIONS_STORAGE_PREFIX + 'EcommerceOntology', JSON.stringify(SAMPLE_CONCEPT_POSITIONS));
+        localStorage.setItem(LINKML_STORAGE_PREFIX + 'EcommerceOntology', JSON.stringify(SAMPLE_LINKML_SCHEMA));
     } catch {
         // ignore
     }
@@ -106,8 +122,6 @@ export function setActiveModelName(name: string): void {
     }
 }
 
-export const DMESH_UI_ANNOTATION = 'dmesh:ui';
-
 export function extractPositionsFromModel(model: OssieOntology): Record<string, { x: number; y: number }> {
     const positions: Record<string, { x: number; y: number }> = {};
     for (const c of model.ontology) {
@@ -117,47 +131,6 @@ export function extractPositionsFromModel(model: OssieOntology): Record<string, 
         }
     }
     return positions;
-}
-
-/**
- * Load a semantic model and its canvas node positions by name.
- */
-export function loadSemanticModel(name: string): StoredModelData {
-    let model: OssieOntology = SAMPLE_OSSIE_ONTOLOGY;
-    let positions: Record<string, { x: number; y: number }> = SAMPLE_CONCEPT_POSITIONS;
-
-    try {
-        const rawModel = localStorage.getItem(MODEL_STORAGE_PREFIX + name);
-        if (rawModel) {
-            const parsed = JSON.parse(rawModel);
-            if (parsed && Array.isArray(parsed.ontology)) {
-                model = sanitizeOssieOntology(parsed);
-            }
-        } else if (name === 'EcommerceOntology') {
-            model = SAMPLE_OSSIE_ONTOLOGY;
-        } else {
-            model = createEmptyOssieOntology(name);
-        }
-
-        const annotationPositions = extractPositionsFromModel(model);
-        if (Object.keys(annotationPositions).length > 0) {
-            positions = annotationPositions;
-        } else {
-            // Backward-compatible fallback for models saved before dmesh:ui annotations
-            const rawPositions = localStorage.getItem(POSITIONS_STORAGE_PREFIX + name);
-            if (rawPositions) {
-                positions = JSON.parse(rawPositions);
-            } else if (name === 'EcommerceOntology') {
-                positions = SAMPLE_CONCEPT_POSITIONS;
-            } else {
-                positions = {};
-            }
-        }
-    } catch (e) {
-        console.warn(`Error loading model "${name}":`, e);
-    }
-
-    return { model, positions };
 }
 
 export function attachPositionsToModel(
@@ -181,8 +154,68 @@ export function attachPositionsToModel(
 }
 
 /**
- * Save a semantic model and its canvas node positions by name.
- * Concept coordinates are stored as `annotations["dmesh:ui"] = { x, y }`.
+ * Load a semantic model (canonical LinkML) and project it to the canvas view model.
+ * Automatically migrates legacy Ossie localStorage models into LinkML.
+ */
+export function loadSemanticModel(name: string): StoredModelData {
+    try {
+        // 1. Canonical LinkML storage
+        const rawLinkml = localStorage.getItem(LINKML_STORAGE_PREFIX + name);
+        if (rawLinkml) {
+            const parsed = JSON.parse(rawLinkml);
+            if (isLinkmlSchema(parsed)) {
+                const linkml = sanitizeLinkmlSchema(parsed);
+                const { model, positions } = linkmlToOssie(linkml);
+                return { model, positions, linkml };
+            }
+        }
+
+        // 2. Auto-migrate existing Ossie model from localStorage
+        const rawOssie = localStorage.getItem(MODEL_STORAGE_PREFIX + name);
+        if (rawOssie) {
+            const parsed = JSON.parse(rawOssie);
+            let linkml: LinkmlSchema;
+            if (isLinkmlSchema(parsed)) {
+                linkml = sanitizeLinkmlSchema(parsed);
+            } else if (isOssieOntology(parsed)) {
+                const sanitized = sanitizeOssieOntology(parsed);
+                const extractedPos = extractPositionsFromModel(sanitized);
+                const rawPos = localStorage.getItem(POSITIONS_STORAGE_PREFIX + name);
+                const legacyPos = rawPos ? JSON.parse(rawPos) : {};
+                const mergedPos = Object.keys(extractedPos).length > 0 ? extractedPos : legacyPos;
+                linkml = ossieToLinkml(sanitized, mergedPos);
+            } else {
+                linkml = createEmptyLinkmlSchema(name);
+            }
+            localStorage.setItem(LINKML_STORAGE_PREFIX + name, JSON.stringify(linkml));
+            const { model, positions } = linkmlToOssie(linkml);
+            return { model, positions, linkml };
+        }
+
+        // 3. Default seed or empty model
+        if (name === 'EcommerceOntology') {
+            const linkml = SAMPLE_LINKML_SCHEMA;
+            return {
+                model: SAMPLE_OSSIE_ONTOLOGY,
+                positions: SAMPLE_CONCEPT_POSITIONS,
+                linkml,
+            };
+        }
+    } catch (e) {
+        console.warn(`Error loading model "${name}":`, e);
+    }
+
+    const emptyLinkml = createEmptyLinkmlSchema(name);
+    return {
+        model: createEmptyOssieOntology(name),
+        positions: {},
+        linkml: emptyLinkml,
+    };
+}
+
+/**
+ * Save a semantic model and its canvas coordinates in canonical LinkML format.
+ * Coordinates are stored as `annotations["dmesh:ui"] = { x, y }` on each class.
  */
 export function saveSemanticModel(
     name: string,
@@ -192,7 +225,8 @@ export function saveSemanticModel(
     try {
         const modelWithPositions = attachPositionsToModel({ ...model, name }, positions);
         const sanitized = sanitizeOssieOntology(modelWithPositions);
-        localStorage.setItem(MODEL_STORAGE_PREFIX + name, JSON.stringify(sanitized));
+        const linkml = attachPositionsToLinkml(ossieToLinkml(sanitized, positions), positions);
+        localStorage.setItem(LINKML_STORAGE_PREFIX + name, JSON.stringify(linkml));
         localStorage.removeItem(POSITIONS_STORAGE_PREFIX + name);
 
         const names = getSavedModelNames();
@@ -211,6 +245,7 @@ export function saveSemanticModel(
  */
 export function deleteSemanticModel(name: string): string[] {
     try {
+        localStorage.removeItem(LINKML_STORAGE_PREFIX + name);
         localStorage.removeItem(MODEL_STORAGE_PREFIX + name);
         localStorage.removeItem(POSITIONS_STORAGE_PREFIX + name);
 
